@@ -117,7 +117,8 @@ D1, which was already the persistent store:
   retries is a failure, never "no request". The claim is
   `requests.identifying_at` (60s takeover); the streamer's heartbeat (`identifyPending`, in
   `waitUntil`) retries what's left — a window that went away mid-call, a Gemini error — up to
-  `IDENTIFY_MAX_ATTEMPTS`, then leaves it unidentified. `/api/extract-character`
+  `IDENTIFY_MAX_ATTEMPTS`, then leaves it unidentified. A failed attempt that will be retried
+  logs a `warn`; only the last one logs an `error` (and pages), so one slow Gemini answer doesn't. `/api/extract-character`
   remains only for the manual tools (re-identify, the debug panel), which write through edits.
 
 Logs: plain `console.*`, exported with the rest of the Worker's (service

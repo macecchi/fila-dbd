@@ -478,7 +478,9 @@ export async function applyOp(
         return { messages: [errorMsg("pending_cap", `Fila cheia (${MAX_PENDING_REQUESTS}). Marque pedidos como feitos para liberar espaço.`, req.id)] };
       }
       const version = (results[2].results?.[0] as { version: number } | undefined)?.version;
-      console.log(`${tag} add-request #${req.id} "${req.character}" (${req.source})`);
+      // A request the client couldn't match carries the "Identificando..." placeholder as its
+      // character; say so rather than log the placeholder (the LLM reads `message`, never it).
+      console.log(`${tag} add-request #${req.id} ${req.needsIdentification ? "(to identify)" : `"${req.character}"`} (${req.source})`);
       // Only the inserter identifies it, so the LLM runs once however many windows sent it.
       // Synchronously: the answer goes back as a full sync (a donation may have split into
       // several requests), and while this window waits the Worker has no time limit.
@@ -700,7 +702,10 @@ export async function identifyRequest(
       found = await extractCharacters(clipMessage(req.message), env.GEMINI_API_KEY, maxCount, extras, 0, IDENTIFY_BUDGET);
       await env.CACHE.put(rateKey, String(calls + 1), { expirationTtl: 86400 });
     } catch (e) {
-      console.error(`${tag} identify #${id} failed (attempt ${attempt}):`, e instanceof Error ? e.message : e);
+      // Only the last attempt pages: an earlier one is retried by the next heartbeat (seconds
+      // later), so a single slow Gemini answer is a warning, not an incident.
+      const log = lastAttempt ? console.error : console.warn;
+      log(`${tag} identify #${id} failed (attempt ${attempt}/${IDENTIFY_MAX_ATTEMPTS}):`, e instanceof Error ? e.message : e);
       if (!lastAttempt) {
         // Free the claim; the next heartbeat retries.
         await db.prepare(`UPDATE requests SET identifying_at = NULL WHERE ${ours}`).bind(roomId, id, claim).run();

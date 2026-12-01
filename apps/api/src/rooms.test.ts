@@ -378,7 +378,8 @@ describe('identification', () => {
 
   it('retries on the heartbeat after a failure, then leaves it to the streamer', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.mocked(extractCharacters).mockRejectedValue(new Error('503'));
     const r = unidentified();
     await op({ type: 'add-request', request: r });
@@ -392,6 +393,9 @@ describe('identification', () => {
     }
     expect(extractCharacters).toHaveBeenCalledTimes(3);
     expect((await queue())[0]).toMatchObject({ character: '', needsIdentification: false });
+    // Only the attempt that gives up pages; the retried ones are warnings.
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('identify #'))).toHaveLength(2);
+    expect(error.mock.calls.filter((c) => String(c[0]).includes('identify #'))).toHaveLength(1);
   });
 
   it('takes over an identification whose Worker went away', async () => {
