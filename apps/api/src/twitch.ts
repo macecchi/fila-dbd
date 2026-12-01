@@ -1,3 +1,4 @@
+import { log } from "./log";
 const APP_TOKEN_KV_KEY = "twitch_app_token";
 const BOT_TOKEN_KV_KEY = "bot_token";
 const BROADCASTER_ID_PREFIX = "room_uid:";
@@ -131,7 +132,7 @@ export async function refreshBotToken(env: TwitchEnv, current: BotToken): Promis
   });
 
   if (!res.ok) {
-    console.warn("[bot-token] refresh failed", res.status, await res.text());
+    log.warn(null, `[bot-token] refresh failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
     return null;
   }
 
