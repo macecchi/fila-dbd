@@ -1,6 +1,7 @@
 // Twitch EventSub (webhook transport) helpers: notification signature
 // verification and stream.online subscription management on the app token.
 import { getAppToken, getBroadcasterId } from "./twitch";
+import { log } from "./log";
 
 export interface EventSubEnv {
   TWITCH_CLIENT_ID: string;
@@ -100,7 +101,7 @@ export async function ensureStreamOnlineSubscription(
     subscriptionId = data?.data?.[0]?.id ?? "unknown";
   } else if (res.status !== 409) {
     const detail = (await res.text().catch(() => "")).slice(0, 200);
-    console.warn(`[eventsub] subscribe ${login} failed: ${res.status} ${detail}`);
+    log.warn(login, `[eventsub] subscribe failed: ${res.status} ${detail}`);
     return { ok: false, reason: `twitch_${res.status}` };
   }
 

@@ -33,6 +33,7 @@ import {
 import type { ChannelState, ChannelStatus, PartyMessage, RequestExtra, SerializedRequest, SourcesSettings } from "@filadbd/shared";
 import { clipMessage, extractCharacters } from "./gemini";
 import { verifyJwt, type JwtPayload } from "./jwt";
+import { errorMessage, log } from "./log";
 import { sendChatMessage } from "./twitch";
 
 export interface RoomsEnv {
@@ -304,7 +305,7 @@ roomsSync.get("/:roomId/state", async (c) => {
   }
 
   // Safe to run again: the heartbeat write is idempotent and identifyPending claims its rows.
-  return c.json(await withD1Retry(`[room ${roomId}] state`, () => readState(c, roomId, db, now)));
+  return c.json(await withD1Retry(roomId, "state", () => readState(c, roomId, db, now)));
 });
 
 async function readState(c: Context<{ Bindings: RoomsEnv }>, roomId: string, db: D1Database, now: number) {
@@ -355,14 +356,14 @@ export const D1_RETRY_DELAYS_MS = [100, 400];
  * alert only pages on a burst of those); only a fault that outlasts the retries reaches
  * Hono's error handler, which logs it as an error.
  */
-export async function withD1Retry<T>(label: string, fn: () => Promise<T>): Promise<T> {
+export async function withD1Retry<T>(channel: string, label: string, fn: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (attempt >= D1_RETRY_DELAYS_MS.length || !TRANSIENT_D1_ERROR.test(message)) throw e;
-      console.warn(`${label} transient D1 error, retrying (${attempt + 1}/${D1_RETRY_DELAYS_MS.length}): ${message}`);
+      log.warn(channel, `${label}: transient D1 error, retrying (${attempt + 1}/${D1_RETRY_DELAYS_MS.length}): ${message}`, { attempt: attempt + 1 });
       await new Promise((r) => setTimeout(r, D1_RETRY_DELAYS_MS[attempt]));
     }
   }
@@ -439,7 +440,6 @@ export async function applyOp(
   const now = Date.now();
   const row = await loadRoom(db, roomId);
   const sources = roomSources(row);
-  const tag = `[${roomId}]`;
 
   const commit = async (statements: D1PreparedStatement[]) => {
     const results = await db.batch([ensureRoom(db, roomId, user), ...statements, bumpVersion(db, roomId)]);
@@ -474,13 +474,13 @@ export async function applyOp(
       if (!results[1].results?.length) {
         const exists = await db.prepare("SELECT 1 FROM requests WHERE room_id = ? AND id = ?").bind(roomId, req.id).first();
         if (exists) return { messages: [] };
-        console.warn(`${tag} add-request #${req.id} rejected (pending cap ${MAX_PENDING_REQUESTS})`);
+        log.warn(roomId, `add-request #${req.id} rejected (pending cap ${MAX_PENDING_REQUESTS})`, { requestId: req.id });
         return { messages: [errorMsg("pending_cap", `Fila cheia (${MAX_PENDING_REQUESTS}). Marque pedidos como feitos para liberar espaço.`, req.id)] };
       }
       const version = (results[2].results?.[0] as { version: number } | undefined)?.version;
       // A request the client couldn't match carries the "Identificando..." placeholder as its
       // character; say so rather than log the placeholder (the LLM reads `message`, never it).
-      console.log(`${tag} add-request #${req.id} ${req.needsIdentification ? "(to identify)" : `"${req.character}"`} (${req.source})`);
+      log.info(roomId, `add-request #${req.id} ${req.needsIdentification ? "(to identify)" : `"${req.character}"`} (${req.source})`, { requestId: req.id, source: req.source });
       // Only the inserter identifies it, so the LLM runs once however many windows sent it.
       // Synchronously: the answer goes back as a full sync (a donation may have split into
       // several requests), and while this window waits the Worker has no time limit.
@@ -518,7 +518,7 @@ export async function applyOp(
       const version = await commit([
         db.prepare("UPDATE requests SET done = ?, done_at = ? WHERE room_id = ? AND id = ?").bind(msg.done ? 1 : 0, doneAt ?? null, roomId, msg.id),
       ]);
-      console.log(`${tag} toggle-done #${msg.id} → ${msg.done}`);
+      log.info(roomId, `toggle-done #${msg.id} → ${msg.done}`, { requestId: msg.id });
       return { version, messages: [{ type: "toggle-done", id: msg.id, done: msg.done, doneAt }] };
     }
     case "reorder": {
@@ -534,7 +534,7 @@ export async function applyOp(
       const version = await commit([
         db.prepare(`UPDATE requests SET deleted_at = ${NOW_ISO} WHERE room_id = ? AND id = ? AND deleted_at IS NULL`).bind(roomId, msg.id),
       ]);
-      console.log(`${tag} delete-request #${msg.id}`);
+      log.info(roomId, `delete-request #${msg.id}`, { requestId: msg.id });
       return { version, messages: [msg] };
     }
     case "set-all": {
@@ -553,7 +553,7 @@ export async function applyOp(
       const rows = statements.slice(1);
       for (let i = 0; i < rows.length; i += 80) await db.batch(rows.slice(i, i + 80));
       const version = await commit(head);
-      console.log(`${tag} set-all (${msg.requests.length} requests)`);
+      log.info(roomId, `set-all (${msg.requests.length} requests)`);
       return { version, messages: [msg] };
     }
     case "update-sources": {
@@ -588,7 +588,7 @@ export async function applyOp(
           bumpVersion(db, roomId),
         ] : []),
       ]);
-      console.log(`${tag} ${msg.type}`);
+      log.info(roomId, msg.type);
       return { messages: [{ type: "update-channel", channel: await presence() }] };
     }
     default:
@@ -622,7 +622,7 @@ async function confirmInChat(
   ctx.waitUntil((async () => {
     const result = await sendChatMessage(env as never, roomId, message).catch((e) => ({ ok: false as const, reason: String(e) }));
     if (result.ok) return;
-    console.warn(`[${roomId}] chat-confirm failed: ${result.reason}`);
+    log.warn(roomId, `chat-confirm failed: ${result.reason}`);
     // not_mod = Helix rejected (bot isn't a mod); message_rejected = chat modes blocked
     // it, which mods bypass — the same fix either way.
     if (result.reason === "not_mod" || result.reason === "message_rejected") {
@@ -671,7 +671,6 @@ export async function identifyRequest(
   env: RoomsEnv, ctx: Ctx, roomId: string, id: number, user: JwtPayload, notify = false,
 ): Promise<{ version: number | null; notices: PartyMessage[] } | null> {
   const db = env.DB;
-  const tag = `[${roomId}]`;
   const claim = Date.now();
   const row = await db.prepare(
     `UPDATE requests SET identifying_at = ?1, identify_attempts = identify_attempts + 1
@@ -691,21 +690,21 @@ export async function identifyRequest(
   const rateKey = `ratelimit:extract:${user.sub}:${new Date(claim).toISOString().slice(0, 10)}`;
   const calls = parseInt((await env.CACHE.get(rateKey)) || "0", 10);
   let found: Awaited<ReturnType<typeof extractCharacters>> | null = null;
+  const started = Date.now();
   if (attempt > IDENTIFY_MAX_ATTEMPTS) {
     // The last attempt's Worker went away too: give up without calling again.
   } else if (calls >= DAILY_EXTRACT_LIMIT) {
-    console.warn(`${tag} daily extract limit (${DAILY_EXTRACT_LIMIT}) reached, #${id} left unidentified`);
+    log.warn(roomId, `daily extract limit (${DAILY_EXTRACT_LIMIT}) reached, #${id} left unidentified`, { requestId: id });
   } else {
     try {
       // One short attempt: the add's window is waiting on it, and a heartbeat's waitUntil has
       // a time limit. Retries come from the next heartbeats (IDENTIFY_MAX_ATTEMPTS).
-      found = await extractCharacters(clipMessage(req.message), env.GEMINI_API_KEY, maxCount, extras, 0, IDENTIFY_BUDGET);
+      found = await extractCharacters(clipMessage(req.message, roomId), env.GEMINI_API_KEY, maxCount, extras, 0, { ...IDENTIFY_BUDGET, channel: roomId });
       await env.CACHE.put(rateKey, String(calls + 1), { expirationTtl: 86400 });
     } catch (e) {
       // Only the last attempt pages: an earlier one is retried by the next heartbeat (seconds
       // later), so a single slow Gemini answer is a warning, not an incident.
-      const log = lastAttempt ? console.error : console.warn;
-      log(`${tag} identify #${id} failed (attempt ${attempt}/${IDENTIFY_MAX_ATTEMPTS}):`, e instanceof Error ? e.message : e);
+      (lastAttempt ? log.error : log.warn)(roomId, `identify #${id} failed (attempt ${attempt}/${IDENTIFY_MAX_ATTEMPTS}): ${errorMessage(e)}`, { requestId: id, attempt });
       if (!lastAttempt) {
         // Free the claim; the next heartbeat retries.
         await db.prepare(`UPDATE requests SET identifying_at = NULL WHERE ${ours}`).bind(roomId, id, claim).run();
@@ -763,8 +762,12 @@ export async function identifyRequest(
   // Edited, played or deleted meanwhile, or answered by a call that took over.
   if (!results[split.length].results?.length) return { version, notices: [] };
   const added = split.filter((_, i) => results[i].results?.length);
-  if (added.length < split.length) console.warn(`${tag} #${id}: ${split.length - added.length} split requests dropped (pending cap)`);
-  console.log(`${tag} identified #${id} → ${[first, ...added].map((r) => r.character || r.type).join(", ")}`);
+  if (added.length < split.length) log.warn(roomId, `#${id}: ${split.length - added.length} split requests dropped (pending cap)`, { requestId: id });
+  // The one line for the result (the Gemini call itself only logs its failures).
+  const described = [first, ...added].map((r) => (r.type === "none" ? "no request" : `${r.character || `unknown ${r.type}`}${r.matchedTerm ? ` ("${r.matchedTerm}")` : ""}`));
+  log.info(roomId, `identified #${id} → ${described.join(", ")} (${req.source}, ${Date.now() - started}ms, attempt ${attempt})`, {
+    requestId: id, source: req.source, found: found.length, durationMs: Date.now() - started, attempt,
+  });
 
   const after = await loadPending(db, roomId);
   const notices: PartyMessage[] = [];

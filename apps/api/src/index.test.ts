@@ -322,7 +322,7 @@ describe('Hono API', () => {
 
       expect(res.status).toBe(200);
       expect(vi.mocked(extractCharacters)).toHaveBeenCalledWith(
-        'a'.repeat(1000), TEST_ENV.GEMINI_API_KEY, 1, []
+        'a'.repeat(1000), TEST_ENV.GEMINI_API_KEY, 1, [], 0, { channel: 'testuser' }
       );
     });
 
@@ -343,7 +343,7 @@ describe('Hono API', () => {
 
       expect(res.status).toBe(200);
       expect(vi.mocked(extractCharacters)).toHaveBeenCalledWith(
-        'a'.repeat(999), TEST_ENV.GEMINI_API_KEY, 1, []
+        'a'.repeat(999), TEST_ENV.GEMINI_API_KEY, 1, [], 0, { channel: 'testuser' }
       );
     });
 
@@ -363,7 +363,7 @@ describe('Hono API', () => {
 
       expect(res.status).toBe(200);
       expect(vi.mocked(extractCharacters)).toHaveBeenCalledWith(
-        exactMessage, TEST_ENV.GEMINI_API_KEY, 1, []
+        exactMessage, TEST_ENV.GEMINI_API_KEY, 1, [], 0, { channel: 'testuser' }
       );
     });
 
@@ -534,7 +534,9 @@ describe('Hono API', () => {
         'kraseu de lethal, dissolution',
         expect.any(String),
         1,
-        ['build']
+        ['build'],
+        0,
+        { channel: 'testuser' },
       );
       const body = await res.json() as { characters: Array<{ character: string; build?: { text: string; matchedTerms?: string[] } }> };
       expect(body.characters[0].build).toEqual({ text: 'lethal, dissolution', matchedTerms: ['lethal, dissolution'] });

@@ -394,8 +394,8 @@ describe('identification', () => {
     expect(extractCharacters).toHaveBeenCalledTimes(3);
     expect((await queue())[0]).toMatchObject({ character: '', needsIdentification: false });
     // Only the attempt that gives up pages; the retried ones are warnings.
-    expect(warn.mock.calls.filter((c) => String(c[0]).includes('identify #'))).toHaveLength(2);
-    expect(error.mock.calls.filter((c) => String(c[0]).includes('identify #'))).toHaveLength(1);
+    expect(warn.mock.calls.filter((c) => c[0]?.message?.includes('identify #'))).toHaveLength(2);
+    expect(error.mock.calls.filter((c) => c[0]?.message?.includes('identify #'))).toHaveLength(1);
   });
 
   it('takes over an identification whose Worker went away', async () => {

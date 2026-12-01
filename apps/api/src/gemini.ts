@@ -1,5 +1,6 @@
 import { DEFAULT_CHARACTERS } from '@filadbd/shared';
 import type { RequestExtraType } from '@filadbd/shared';
+import { log } from './log';
 
 const MODEL = 'gemini-3.1-flash-lite';
 const RETRIABLE_CODES = [429, 500, 502, 503, 504];
@@ -12,9 +13,9 @@ const RETRY_DELAYS = [2000, 4000, 8000];
 // truncate instead of rejecting so long donates still get an extraction.
 const MAX_MESSAGE_LENGTH = 1000;
 
-export function clipMessage(message: string): string {
+export function clipMessage(message: string, channel?: string): string {
   if (message.length <= MAX_MESSAGE_LENGTH) return message;
-  console.warn(`[extract] Truncating message from ${message.length} to ${MAX_MESSAGE_LENGTH} chars`);
+  log.warn(channel, `[extract] Truncating message from ${message.length} to ${MAX_MESSAGE_LENGTH} chars`);
   const clipped = message.slice(0, MAX_MESSAGE_LENGTH);
   // Don't leave half a surrogate pair (e.g. a split emoji) at the cut point.
   const last = clipped.charCodeAt(clipped.length - 1);
@@ -36,11 +37,11 @@ export async function extractCharacters(
   attempt = 0,
   // `retries` caps the retries (default MAX_RETRIES); `timeoutMs` aborts each attempt.
   // An add identifying while its window waits uses a short budget and leaves the rest to
-  // the heartbeat's retries.
-  budget: { retries?: number; timeoutMs?: number } = {},
+  // the heartbeat's retries. `channel` tags the logs.
+  budget: { retries?: number; timeoutMs?: number; channel?: string } = {},
 ): Promise<ExtractionResult[]> {
   const maxRetries = budget.retries ?? MAX_RETRIES;
-  console.log(`[extract] Starting extraction using model: ${MODEL} (attempt ${attempt + 1}/${maxRetries + 1}, maxCount=${maxCount}, extras=${extras.join(',') || 'none'})`);
+  const ch = budget.channel;
 
   const withBuild = extras.includes('build');
 
@@ -147,45 +148,44 @@ Return ONLY JSON with a "characters" array. Each entry has character name, type,
     const err = await res.json().catch(() => ({}));
     const msg = (err as any).error?.message || `HTTP ${res.status}`;
 
-    console.warn(`[extract] Request failed with status ${res.status}: ${msg}`);
+    log.warn(ch, `[extract] Request failed with status ${res.status}: ${msg}`, { status: res.status });
 
     if (RETRIABLE_CODES.includes(res.status)) {
       if (attempt < maxRetries) {
-        console.log(`[extract] Retrying in ${RETRY_DELAYS[attempt]}ms (attempt ${attempt + 2}/${maxRetries + 1})`);
+        log.info(ch, `[extract] Retrying in ${RETRY_DELAYS[attempt]}ms (attempt ${attempt + 2}/${maxRetries + 1})`);
         await new Promise((r) => setTimeout(r, RETRY_DELAYS[attempt]));
         return extractCharacters(message, apiKey, maxCount, extras, attempt + 1, budget);
       }
-      console.warn(`[extract] All retries exhausted after ${maxRetries + 1} attempts`);
+      log.warn(ch, `[extract] All retries exhausted after ${maxRetries + 1} attempts`);
     }
 
     // Warn, not error: the caller logs what it throws at the severity it warrants (the
     // room's identification only pages on its last attempt).
-    console.warn(`[extract] Non-retriable error, throwing: ${msg}`);
+    log.warn(ch, `[extract] Non-retriable error, throwing: ${msg}`);
     throw new Error(msg);
   }
 
   const data = await res.json() as any;
-  console.log(`[extract] Response from ${MODEL}:`, JSON.stringify(data).slice(0, 500));
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
 
   if (!text) {
     const blockReason = data.promptFeedback?.blockReason
       || data.candidates?.[0]?.finishReason;
-    console.warn(`[extract] Empty response from ${MODEL}: ${blockReason || 'no candidates'}`);
+    log.warn(ch, `[extract] Empty response from ${MODEL}: ${blockReason || 'no candidates'}`);
 
     if (attempt < maxRetries) {
-      console.log(`[extract] Retrying in ${RETRY_DELAYS[attempt]}ms (attempt ${attempt + 2}/${maxRetries + 1})`);
+      log.info(ch, `[extract] Retrying in ${RETRY_DELAYS[attempt]}ms (attempt ${attempt + 2}/${maxRetries + 1})`);
       await new Promise((r) => setTimeout(r, RETRY_DELAYS[attempt]));
       return extractCharacters(message, apiKey, maxCount, extras, attempt + 1, budget);
     }
 
     // Not "no request": a paid donation must not be hidden because Gemini said nothing.
-    console.warn(`[extract] All retries exhausted with an empty response`);
+    log.warn(ch, `[extract] All retries exhausted with an empty response`);
     throw new Error(`empty response (${blockReason || 'no candidates'})`);
   }
 
   const parsed = JSON.parse(text) as { characters?: ExtractionResult[] };
   const characters = Array.isArray(parsed.characters) ? parsed.characters.slice(0, maxCount) : [];
-  console.log(`[extract] Success: ${characters.length} character(s): ${characters.map(c => c.character).join(', ')}`);
+  // The result is logged once by the caller, with the request it belongs to.
   return characters;
 }

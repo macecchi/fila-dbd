@@ -121,8 +121,12 @@ D1, which was already the persistent store:
   logs a `warn`; only the last one logs an `error` (and pages), so one slow Gemini answer doesn't. `/api/extract-character`
   remains only for the manual tools (re-identify, the debug panel), which write through edits.
 
-Logs: plain `console.*`, exported with the rest of the Worker's (service
-`dbd-tracker-production`). Never log a token.
+Logs: through `log.info/warn/error(channel, message, fields?)` (`src/log.ts`), never bare
+`console.*`. Each call is one object: `message` (prefixed `[channel]`), a `channel` field and
+any extra fields, which Workers Logs indexes; exported with the rest of the Worker's (service
+`dbd-tracker-production`). Pass the channel whenever the line is about one (`null` otherwise).
+One line per outcome: an identification logs its result once (`identified #… → …`), the
+Gemini call itself only its failures. Never log a token.
 
 ## Observability (PostHog)
 

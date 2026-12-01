@@ -5,6 +5,7 @@ import { Twitch } from "arctic";
 import { verifyJwt, type JwtPayload } from "./jwt";
 import { clipMessage, extractCharacters } from "./gemini";
 import { DAILY_EXTRACT_LIMIT, roomStatus, roomsSync, PRESENCE_TTL_MS } from "./rooms";
+import { errorMessage, log } from "./log";
 import { MAX_DONATION_REQUESTS, type RequestExtraType } from "@filadbd/shared";
 import { getAppToken, fetchProfiles, fetchStreams, cacheProfiles, sendChatMessage, checkBotIsMod } from "./twitch";
 import { sendWebPush, isWebPushConfigured, type PushSubscriptionKeys } from "./webpush";
@@ -40,6 +41,15 @@ type Variables = {
 };
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+
+// Hono's default handler logs a bare console.error; this one tags the channel the route
+// names (`/rooms/:id/...`) or the signed-in streamer, then answers the same 500.
+app.onError((err, c) => {
+  const channel = new URL(c.req.url).pathname.match(/^\/rooms\/([^/]+)\//)?.[1]?.toLowerCase()
+    ?? (c.get("jwtPayload") as JwtPayload | undefined)?.login?.toLowerCase();
+  log.error(channel, `${c.req.method} ${new URL(c.req.url).pathname} failed: ${errorMessage(err)}`, { stack: err.stack?.slice(0, 1000) });
+  return c.text("Internal Server Error", 500);
+});
 
 // CORS for frontend (also allows *.filadbd.pages.dev preview subdomains)
 app.use(
@@ -126,7 +136,7 @@ app.post("/auth/token", async (c) => {
 
     return c.json({ access_token: accessToken, refresh_token: refreshToken });
   } catch (error) {
-    console.error("Auth error:", error);
+    log.error(null, `[auth] ${errorMessage(error)}`);
     return c.json({ error: "auth_failed" }, 500);
   }
 });
@@ -211,7 +221,8 @@ api.post("/extract-character", async (c) => {
     return c.json({ error: "invalid_input" }, 400);
   }
 
-  const message = clipMessage(body.message);
+  const channel = user.login.toLowerCase();
+  const message = clipMessage(body.message, channel);
 
   const requestedMax = typeof body.maxCount === "number" ? body.maxCount : 1;
   const maxCount = Math.max(1, Math.min(MAX_DONATION_REQUESTS, Math.floor(requestedMax)));
@@ -222,18 +233,20 @@ api.post("/extract-character", async (c) => {
   const currentCount = parseInt((await c.env.CACHE.get(rateLimitKey)) || "0", 10);
 
   if (currentCount >= DAILY_EXTRACT_LIMIT) {
-    console.warn(`[ratelimit] User ${user.login} (${user.sub}) hit daily extract limit of ${DAILY_EXTRACT_LIMIT}`);
+    log.warn(channel, `[ratelimit] hit daily extract limit of ${DAILY_EXTRACT_LIMIT}`);
     return c.json({ error: "daily_limit_exceeded", limit: DAILY_EXTRACT_LIMIT }, 429);
   }
 
-  console.log(`[v${clientVersion}] Extract request from ${user.login} (maxCount=${maxCount}): ${message}`);
-
+  const started = Date.now();
   try {
     const extras: RequestExtraType[] = Array.isArray(body.extras)
       ? body.extras.filter((e): e is RequestExtraType => e === 'build')
       : [];
 
-    const characters = await extractCharacters(message, c.env.GEMINI_API_KEY, maxCount, extras);
+    const characters = await extractCharacters(message, c.env.GEMINI_API_KEY, maxCount, extras, 0, { channel });
+    // The one line for the call (manual tools: re-identify, the debug panel).
+    const described = characters.length ? characters.map((r) => `${r.character || `unknown ${r.type}`}${r.matchedTerm ? ` ("${r.matchedTerm}")` : ""}`).join(", ") : "no request";
+    log.info(channel, `extract → ${described} (client v${clientVersion}, maxCount=${maxCount}, ${Date.now() - started}ms)`, { found: characters.length, durationMs: Date.now() - started });
 
     // Increment counter after successful extraction (TTL: 24h)
     const putPromise = c.env.CACHE.put(rateLimitKey, String(currentCount + 1), { expirationTtl: 86400 });
@@ -252,7 +265,7 @@ api.post("/extract-character", async (c) => {
       matchedTerm: first?.matchedTerm,
     });
   } catch (e: any) {
-    console.error("Gemini error:", e.message);
+    log.error(channel, `extract failed: ${e.message}`);
     return c.json({ error: "llm_error", message: e.message }, 502);
   }
 });
@@ -266,7 +279,7 @@ api.get("/chat/mod-status", async (c) => {
 
   const result = await checkBotIsMod(c.env, broadcasterLogin);
   if (!result.ok) {
-    console.warn(`[mod-status] ${broadcasterLogin} → ${result.reason}${result.detail ? ` (${result.detail})` : ''}`);
+    log.warn(broadcasterLogin, `[mod-status] ${result.reason}${result.detail ? ` (${result.detail})` : ''}`);
   }
   return c.json(result);
 });
@@ -355,7 +368,7 @@ api.post("/push/subscribe", async (c) => {
   const callbackUrl = `${new URL(c.req.url).origin}/twitch/eventsub`;
   const result = await ensureStreamOnlineSubscription(c.env, roomId, callbackUrl);
   if (!result.ok) {
-    console.warn(`[push] eventsub subscription for ${roomId} not created: ${result.reason}`);
+    log.warn(roomId, `[push] eventsub subscription not created: ${result.reason}`);
   }
 
   return c.json({ ok: true, eventsub: result.ok });
@@ -418,7 +431,7 @@ app.post("/twitch/eventsub", async (c) => {
 
   if (messageType === "revocation") {
     const login = body.event?.broadcaster_user_login ?? body.subscription?.condition?.broadcaster_user_login;
-    console.warn(`[eventsub] subscription revoked (${body.subscription?.type}, login=${login ?? "?"})`);
+    log.warn(login, `[eventsub] subscription revoked (${body.subscription?.type})`);
     if (login) await clearEventSubMarker(c.env, login);
     return c.body(null, 204);
   }
@@ -456,7 +469,7 @@ async function notifyChannelLive(env: Bindings, login: string, eventSubId: strin
   // Nobody to notify → the EventSub subscription is dead weight; remove it so
   // Twitch stops calling us. It comes back on the next /api/push/subscribe.
   if (subs.length === 0) {
-    console.log(`[push] ${login} went live but has no push subscriptions; deleting eventsub sub`);
+    log.info(login, `[push] went live but has no push subscriptions; deleting eventsub sub`);
     await deleteEventSubSubscription(env, eventSubId, login);
     return;
   }
@@ -471,7 +484,7 @@ async function notifyChannelLive(env: Bindings, login: string, eventSubId: strin
   ).bind(login).first<{ closed_by_owner: number; owner_seen_at: number | null; irc_live_at: number | null; pending: number }>();
   const status = roomStatus(room);
   if (status !== "offline") {
-    console.log(`[push] ${login} went live but queue is already ${status}, skipping`);
+    log.info(login, `[push] went live but queue is already ${status}, skipping`);
     return;
   }
   const pending = room?.pending ?? 0;
@@ -490,14 +503,14 @@ async function notifyChannelLive(env: Bindings, login: string, eventSubId: strin
         ).bind(login, sub.endpoint).run();
       }
       if (!result.ok && !result.gone) {
-        console.warn(`[push] send to ${login} failed: ${result.status ?? ""} ${result.detail ?? ""}`);
+        log.warn(login, `[push] send failed: ${result.status ?? ""} ${result.detail ?? ""}`);
       }
       return result;
     })
   );
 
   const sent = outcomes.filter((o) => o.ok).length;
-  console.log(`[push] ${login} went live: notified ${sent}/${subs.length} subscription(s)`);
+  log.info(login, `[push] went live: notified ${sent}/${subs.length} subscription(s)`);
 }
 
 // ============ PUBLIC API ROUTES ============
