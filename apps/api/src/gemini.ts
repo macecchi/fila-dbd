@@ -155,10 +155,12 @@ Return ONLY JSON with a "characters" array. Each entry has character name, type,
         await new Promise((r) => setTimeout(r, RETRY_DELAYS[attempt]));
         return extractCharacters(message, apiKey, maxCount, extras, attempt + 1, budget);
       }
-      console.error(`[extract] All retries exhausted after ${maxRetries + 1} attempts`);
+      console.warn(`[extract] All retries exhausted after ${maxRetries + 1} attempts`);
     }
 
-    console.error(`[extract] Non-retriable error, throwing: ${msg}`);
+    // Warn, not error: the caller logs what it throws at the severity it warrants (the
+    // room's identification only pages on its last attempt).
+    console.warn(`[extract] Non-retriable error, throwing: ${msg}`);
     throw new Error(msg);
   }
 
@@ -178,7 +180,7 @@ Return ONLY JSON with a "characters" array. Each entry has character name, type,
     }
 
     // Not "no request": a paid donation must not be hidden because Gemini said nothing.
-    console.error(`[extract] All retries exhausted with an empty response`);
+    console.warn(`[extract] All retries exhausted with an empty response`);
     throw new Error(`empty response (${blockReason || 'no candidates'})`);
   }
 
