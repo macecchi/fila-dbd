@@ -178,7 +178,7 @@ ${sampleMessages.join('\n')}
 ${requesterNames.join(', ')}
 </usernames>
 
-Write in English, in a fun, affectionate and dramatic tone (DBD theme: the fog, the Entity, hooks, generators — don't overdo it). Use the REAL nicknames and slang the community uses in the messages above when they exist. Never invent numbers — only use the ones provided, and write large numbers with thousands separators (e.g. 1,361). Short sentences: each text fits a phone slide (max ~140 characters, titles max ~40).
+Write in English, in a fun, affectionate and dramatic tone (DBD theme: the fog, the Entity, hooks, generators — don't overdo it). Use the REAL nicknames and slang the community uses in the messages above when they exist. Use the game's terms exactly as players say them (hook, generator, pallet, bear trap, hatchet); never make up a term. Never invent numbers — only use the ones provided, and write large numbers with thousands separators (e.g. 1,361). Short sentences: each text fits a phone slide (max ~140 characters, titles max ~40).
 
 Requests are characters the community asks the streamer to PLAY, so the killerCount vs survivorCount split defines the channel's identity: a killer-heavy split means "${channelName}" mostly plays killer (and vice versa). Write every text from that identity — never portray the streamer as the opposite side.
 
@@ -205,7 +205,7 @@ ${sampleMessages.join('\n')}
 ${requesterNames.join(', ')}
 </nomes_de_usuarios>
 
-Escreva em português brasileiro, tom divertido, carinhoso e dramático (tema DBD: neblina, a Entidade, ganchos, geradores — sem exagerar). Use os apelidos e gírias REAIS que a comunidade usa nas mensagens acima quando existirem (ex: "demogogo", "pigzinha"). Nunca invente números — use apenas os fornecidos, e escreva números grandes com separador de milhar (ex: 1.361). Frases curtas: cada texto cabe num slide de celular (máx ~140 caracteres, títulos máx ~40).
+Escreva em português brasileiro, tom divertido, carinhoso e dramático (tema DBD: neblina, a Entidade, ganchos, geradores — sem exagerar). Use os apelidos e gírias REAIS que a comunidade usa nas mensagens acima quando existirem (ex: "demogogo", "pigzinha"). Termos do jogo como a comunidade brasileira fala: gancho, gerador, pallet/palete, armadilha (de urso), machadinha, escotilha, totem. Nunca invente nem traduza ao pé da letra um termo (nada de "urso-armadilha"); na dúvida, use o termo em inglês ou não use. Nunca invente números — use apenas os fornecidos, e escreva números grandes com separador de milhar (ex: 1.361). Frases curtas: cada texto cabe num slide de celular (máx ~140 caracteres, títulos máx ~40).
 
 Os pedidos são personagens que a comunidade pede para o streamer JOGAR, então a proporção killerCount vs survivorCount define a identidade do canal: maioria killer significa que "${channelName}" joga principalmente de killer (e vice-versa). Escreva todos os textos a partir dessa identidade — nunca retrate o streamer como o lado oposto.
 
