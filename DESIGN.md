@@ -33,8 +33,11 @@ These read as generic or machine-made. Each was built once and rejected.
   redesign replaced.
 - **No emoji as decoration** in generated or interface text on the Wrapped (the narrative
   prompt forbids them too).
-- **No game assets except character portraits.** No Dead by Daylight logo, icons, perk or
-  UI art. Every mark is drawn for this project (`components/wrapped/marks.tsx`).
+- **No game assets except character portraits and the app's emblem.** No icons, perk or UI
+  art. The emblem is the header logo (`Dead-by-Daylight-Emblem.webp`), tinted; every other
+  mark is drawn for this project (`components/wrapped/marks.tsx`). (The Wrapped first had
+  its own three claw slashes; Mario replaced them with the coloured app logo on 2026-12-02,
+  as it reads as the app's own mark.)
 - **No money on the Wrapped.** No donation totals, no top donors, no amounts. Streamers
   track that in their donation platform; a second number that can disagree only confuses,
   and they would not share it anyway.
@@ -64,8 +67,9 @@ The trial, not a dashboard. Source of truth: the header of `styles/wrapped.css`.
   (`--w-cut` clip-path), never rounded.
 - **Emphasis by colour and size, not by ornament**: the top row is larger or red. That is
   the whole vocabulary.
-- **Marks**: claw slashes, the reaching limbs in the top corners, the killer/survivor dial.
-  Original SVG, used sparingly: one mark per slide at most.
+- **Marks**: the app's emblem in `--w-blood` (`AppEmblem`: a CSS mask over the logo, its
+  box hugging the drawing), the reaching limbs in the top corners, the killer/survivor dial.
+  Used sparingly: one mark per slide at most.
 - **Sizing**: slides are in `em` from `.wrapped-stage`'s `font-size` clamp, so one value
   scales a slide from a phone to a desktop. New slide CSS is in `em`, not `rem`.
 - **A slide must fit the window without scrolling, at any size; nothing under the hint.**
@@ -76,7 +80,7 @@ The trial, not a dashboard. Source of truth: the header of `styles/wrapped.css`.
 - **Motion**: looping animations are transform/opacity only (fog pan, spinner). Everything
   else plays once when the slide enters: rows rise in, bars grow from the left, digits pop.
 - **The video export** draws the same design on a canvas (`PALETTE`, `drawCarved`,
-  `drawClaw` in `WrappedExportPage.tsx`). Change both together.
+  `drawEmblem` in `WrappedExportPage.tsx`). Change both together.
 
 ## Adding a slide or a screen
 

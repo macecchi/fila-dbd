@@ -258,16 +258,19 @@ queue cache before reloading: `Object.keys(localStorage).filter(k => k.startsWit
 
 ⚠️ **Read `DESIGN.md` before any UI work** — it holds the look of the app and of the Wrapped,
 and the list of things that were built once and rejected (nothing tilted or stamp-like, no
-generic SaaS styling, no game assets but portraits, no money on the Wrapped). Add to it when
+generic SaaS styling, no game assets but portraits and the app's emblem, no money on the Wrapped). Add to it when
 a review rejects a design choice, with the reason.
 
 The parts that are code constraints on the Wrapped pages:
 
-- ⚠️ **Every mark is drawn here** (`components/wrapped/marks.tsx`: claw slashes, the reaching
-  limbs, the killer/survivor dial). Character portraits are the only game images.
+- ⚠️ **Every mark lives in `components/wrapped/marks.tsx`**: the app's emblem (`AppEmblem`, the
+  header logo as a CSS mask tinted by `color` — Mario's call on 2026-12-02, replacing the drawn
+  claw slashes), the reaching limbs, the killer/survivor dial. Besides that emblem, character
+  portraits are the only game images. `WrappedBanner` is eager, so its mark carries its own
+  mask rule in `wrapped-banner.css`; never pull `wrapped.css` into it.
 - Slides are sized in `em` from `.wrapped-stage`'s `font-size` clamp. Add new slide CSS in
   `em`, not `rem`.
-- The video export draws the same design on a canvas (`PALETTE`, `drawCarved`, `drawClaw` in
+- The video export draws the same design on a canvas (`PALETTE`, `drawCarved`, `drawEmblem` in
   `WrappedExportPage.tsx`): change both together.
 - Looping animations stay transform/opacity only (fog pan, spinner); the rest plays once per slide.
 - A slide is skipped when its data is thin: the sources slide (`stats.sources`, counted from

@@ -8,7 +8,7 @@ import { navigate } from '../../utils/helpers';
 import { getCharacterPortrait, getCharacterPortraitLarge } from '../../data/characters';
 import { CURRENT_WRAPPED_EDITION, type WrappedPayload } from '@filadbd/shared';
 import { fetchPublicWrapped, WrappedError } from '../../services/wrapped';
-import { ClawMarks, CLAW_PATHS } from './marks';
+import { AppEmblem } from './marks';
 import '../../styles/wrapped.css';
 import '../../styles/wrapped-export.css';
 
@@ -29,6 +29,7 @@ interface Assets {
   killerPortrait?: HTMLImageElement;
   survivorPortrait?: HTMLImageElement;
   avatar?: HTMLImageElement;
+  emblem?: HTMLImageElement;
 }
 
 interface Segment {
@@ -89,6 +90,7 @@ function resetDrawCaches() {
   linearGradientCache = new Map();
   fogGradientCache = new Map();
   vignetteCanvas = null;
+  emblemTints = new Map();
 }
 
 function measureCached(ctx: CanvasRenderingContext2D, text: string): number {
@@ -119,16 +121,25 @@ function loadImage(src: string, crossOrigin?: 'anonymous'): Promise<HTMLImageEle
   });
 }
 
-// The claw slashes (marks.tsx), `size` px wide, centred on (cx, cy).
-let clawPaths: Path2D[] | null = null;
-function drawClaw(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, color: string) {
-  clawPaths ??= CLAW_PATHS.map((d) => new Path2D(d));
-  ctx.save();
-  ctx.translate(cx - size / 2, cy - size / 2);
-  ctx.scale(size / 120, size / 120);
-  ctx.fillStyle = color;
-  for (const path of clawPaths) ctx.fill(path);
-  ctx.restore();
+// The emblem's opaque area inside Dead-by-Daylight-Emblem.webp (320×180).
+const EMBLEM_BOX = { x: 46, y: 3, w: 230, h: 174 };
+let emblemTints = new Map<string, HTMLCanvasElement>();
+function drawEmblem(ctx: CanvasRenderingContext2D, emblem: HTMLImageElement | undefined, cx: number, cy: number, size: number, color: string) {
+  if (!emblem) return;
+  let tinted = emblemTints.get(color);
+  if (!tinted) {
+    tinted = document.createElement('canvas');
+    tinted.width = EMBLEM_BOX.w * 2;
+    tinted.height = EMBLEM_BOX.h * 2;
+    const t = tinted.getContext('2d')!;
+    t.drawImage(emblem, EMBLEM_BOX.x, EMBLEM_BOX.y, EMBLEM_BOX.w, EMBLEM_BOX.h, 0, 0, tinted.width, tinted.height);
+    t.globalCompositeOperation = 'source-in';
+    t.fillStyle = color;
+    t.fillRect(0, 0, tinted.width, tinted.height);
+    emblemTints.set(color, tinted);
+  }
+  const h = size * (EMBLEM_BOX.h / EMBLEM_BOX.w);
+  ctx.drawImage(tinted, cx - size / 2, cy - h / 2, size, h);
 }
 
 // The canvas draws portraits much larger than the 200x200 queue set, so it
@@ -350,7 +361,7 @@ function drawCaption(ctx: CanvasRenderingContext2D, text: string, cx: number, y:
 }
 
 // A portrait behind a hard-cut window (two corners clipped), like .wr-frame.
-function drawPortraitFrame(ctx: CanvasRenderingContext2D, img: HTMLImageElement | undefined, cx: number, cy: number, w: number, h: number, tint: string) {
+function drawPortraitFrame(ctx: CanvasRenderingContext2D, img: HTMLImageElement | undefined, emblem: HTMLImageElement | undefined, cx: number, cy: number, w: number, h: number, tint: string) {
   const x = cx - w / 2, y = cy - h / 2, cut = 34;
   ctx.save();
   ctx.beginPath();
@@ -368,7 +379,7 @@ function drawPortraitFrame(ctx: CanvasRenderingContext2D, img: HTMLImageElement 
   bg.addColorStop(0.7, '#0c0606');
   ctx.fillStyle = bg;
   ctx.fillRect(x, y, w, h);
-  drawClaw(ctx, cx + w * 0.12, cy - h * 0.12, w * 0.7, 'rgba(196, 22, 28, 0.35)');
+  drawEmblem(ctx, emblem, cx + w * 0.12, cy - h * 0.12, w * 0.7, 'rgba(196, 22, 28, 0.35)');
   if (img) {
     const scale = Math.max(w / img.width, h / img.height);
     const iw = img.width * scale, ih = img.height * scale;
@@ -433,7 +444,7 @@ function drawScene(
     const rise = 30 * (1 - easeOutBack(localProgress(segElapsed, 0, 650)));
     ctx.save();
     ctx.translate(0, rise);
-    drawClaw(ctx, cx + 250, 960, 520, 'rgba(196, 22, 28, 0.22)');
+    drawEmblem(ctx, assets.emblem, cx + 250, 960, 520, 'rgba(196, 22, 28, 0.22)');
     drawCarved(ctx, editionName, cx, 940, 120, PALETTE.bone, 'center', 940);
     if (editionNo) drawCarved(ctx, editionNo, cx, 1200, 280, PALETTE.blood, 'center', 940);
     ctx.restore();
@@ -451,7 +462,7 @@ function drawScene(
       const img = isKiller ? assets.killerPortrait : assets.survivorPortrait;
       drawEyebrow(ctx, wt(isKiller ? 'wrapped.topKillerTitle' : 'wrapped.topSurvivorTitle'), cx, 540, 'center');
       const pop = Math.min(1, Math.max(0.6, easeOutBack(localProgress(segElapsed, 100, 550))));
-      drawPortraitFrame(ctx, img, cx, 860, 420 * pop, 520 * pop, isKiller ? '#4a0c10' : '#23323e');
+      drawPortraitFrame(ctx, img, assets.emblem, cx, 860, 420 * pop, 520 * pop, isKiller ? '#4a0c10' : '#23323e');
       drawCarved(ctx, top.character, cx, 1250, 110, PALETTE.bone, 'center', 960);
       const n = countUp(top.count, segElapsed, 250);
       ctx.font = `500 46px ${CARVED}`;
@@ -500,7 +511,7 @@ function drawScene(
   } else if (seg.key === 'highlight') {
     const h = narrative.highlights[0];
     if (h) {
-      drawClaw(ctx, cx, 640, 150, PALETTE.blood);
+      drawEmblem(ctx, assets.emblem, cx, 640, 150, PALETTE.blood);
       let ly = 860;
       for (const line of carvedLines(ctx, h.title, 96, 900)) {
         drawCarved(ctx, line, cx, ly, 96, PALETTE.bone, 'center', 940);
@@ -542,7 +553,7 @@ function drawScene(
     }
     drawCaption(ctx, narrative.superlative.text, cx, ly + 20);
   } else if (seg.key === 'finale') {
-    drawClaw(ctx, cx, 840, 240, PALETTE.blood);
+    drawEmblem(ctx, assets.emblem, cx, 840, 240, PALETTE.blood);
     drawCarved(ctx, 'Fila DBD', cx, 1110, 110, PALETTE.bone, 'center', 900);
     drawEyebrow(ctx, payload.channel.displayName, cx, 1185, 'center');
   }
@@ -612,10 +623,11 @@ export function WrappedExportPage({ channel }: { channel: string }) {
       const survivorSrc = topSurvivor ? getCharacterPortrait(topSurvivor.character, 'survivor') : undefined;
       const killerSrcLarge = topKiller ? getCharacterPortraitLarge(topKiller.character, 'killer') : undefined;
       const survivorSrcLarge = topSurvivor ? getCharacterPortraitLarge(topSurvivor.character, 'survivor') : undefined;
-      const [killerPortrait, survivorPortrait, avatar] = await Promise.all([
+      const [killerPortrait, survivorPortrait, avatar, emblem] = await Promise.all([
         loadPortrait(killerSrcLarge, killerSrc),
         loadPortrait(survivorSrcLarge, survivorSrc),
         payload.channel.avatarUrl ? loadImage(payload.channel.avatarUrl, 'anonymous') : Promise.resolve(undefined),
+        loadImage(`${base}images/Dead-by-Daylight-Emblem.webp`),
       ]);
       try {
         await Promise.all([
@@ -627,7 +639,7 @@ export function WrappedExportPage({ channel }: { channel: string }) {
         await document.fonts.ready;
       } catch { /* best effort — canvas falls back to the system font */ }
       if (cancelled) return;
-      setAssets({ killerPortrait, survivorPortrait, avatar });
+      setAssets({ killerPortrait, survivorPortrait, avatar, emblem });
     })();
     return () => { cancelled = true; };
   }, [state]);
@@ -763,7 +775,7 @@ export function WrappedExportPage({ channel }: { channel: string }) {
 
         {state.phase === 'not-generated' && (
           <div className="wrapped-slide-content wrapped-status">
-            <ClawMarks className="wr-emblem" />
+            <AppEmblem className="wr-emblem" />
             <h2>{t('wrapped.notGenerated')}</h2>
             <p className="wrapped-caption">{t('wrapped.notGeneratedHint', { channel })}</p>
             <a className="wrapped-back-link" href={`${base.replace(/\/$/, '')}/${channel.toLowerCase()}/wrapped`} onClick={goBack}>
@@ -774,7 +786,7 @@ export function WrappedExportPage({ channel }: { channel: string }) {
 
         {state.phase === 'error' && (
           <div className="wrapped-slide-content wrapped-status">
-            <ClawMarks className="wr-emblem" />
+            <AppEmblem className="wr-emblem" />
             <p className="wrapped-caption">{t('wrapped.export.loadError')}</p>
             <a className="wrapped-back-link" href={`${base.replace(/\/$/, '')}/${channel.toLowerCase()}/wrapped`} onClick={goBack}>
               {t('wrapped.export.backToWrapped')}

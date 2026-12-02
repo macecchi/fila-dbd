@@ -1,21 +1,8 @@
-// Hand-drawn marks for the Wrapped pages: every shape here is original SVG, drawn for
-// this project. Nothing is traced or taken from the game's art — the pages borrow its
-// mood (the claw scratch, the dial, the reaching limbs), not its assets.
+// Marks for the Wrapped pages: the app's emblem, and original SVG drawn for this project.
 
-/** The claw slashes' outlines, in a 120×120 box (the video export draws them on canvas). */
-export const CLAW_PATHS = [
-  'M38 6 C30 40 22 74 8 112 C27 80 36 44 38 6Z',
-  'M68 2 C60 42 50 80 34 118 C56 84 66 44 68 2Z',
-  'M100 8 C92 44 82 78 66 114 C88 82 98 46 100 8Z',
-];
-
-/** Three claw slashes, tapered at both ends. The Wrapped's own emblem. */
-export function ClawMarks({ className = '' }: { className?: string }) {
-  return (
-    <svg className={`wr-claw ${className}`.trim()} viewBox="0 0 120 120" aria-hidden="true">
-      {CLAW_PATHS.map((d) => <path key={d} d={d} />)}
-    </svg>
-  );
+/** The app's emblem (the header logo), tinted by the element's `color` through a CSS mask. */
+export function AppEmblem({ className = '' }: { className?: string }) {
+  return <span className={`wr-logo ${className}`.trim()} aria-hidden="true" />;
 }
 
 /** Jointed limbs reaching in from a top corner. `side` mirrors the drawing. */

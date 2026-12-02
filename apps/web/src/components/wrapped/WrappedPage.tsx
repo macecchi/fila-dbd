@@ -8,7 +8,7 @@ import { getCharacterPortrait, getCharacterPortraitLarge, tryLocalMatch } from '
 import { CURRENT_WRAPPED_EDITION, WRAPPED_MIN_BUILDS, getWrappedEdition, type WrappedPayload, type WrappedLanguage, type WrappedFeedback } from '@filadbd/shared';
 import { fetchPublicWrapped, generateWrapped, fetchWrappedFeedback, saveWrappedFeedback, WrappedError } from '../../services/wrapped';
 import { track } from '../../services/analytics';
-import { ClawMarks, ReachingLimbs, SplitDial } from './marks';
+import { AppEmblem, ReachingLimbs, SplitDial } from './marks';
 import '../../styles/wrapped.css';
 
 const base = import.meta.env.BASE_URL;
@@ -452,7 +452,7 @@ export function WrappedPage({ channel }: { channel: string }) {
           {payload.channel.bannerUrl && (
             <div className="wr-intro-banner" style={{ backgroundImage: `url(${payload.channel.bannerUrl})` }} aria-hidden="true" />
           )}
-          <ClawMarks className="wr-intro-claw" />
+          <AppEmblem className="wr-intro-logo" />
           <div className="wr-intro-head">
             {payload.channel.avatarUrl && <img className="wr-intro-avatar" src={payload.channel.avatarUrl} alt="" />}
             <span className="wr-eyebrow">{payload.channel.displayName}</span>
@@ -518,7 +518,7 @@ export function WrappedPage({ channel }: { channel: string }) {
             <span className="wr-eyebrow">{ch.title}</span>
             <div className="wr-champ-hero">
               <div className="wr-frame wr-champ-frame">
-                <ClawMarks className="wr-frame-claw" />
+                <AppEmblem className="wr-frame-logo" />
                 {portraitLarge && portraitSmall && (
                   <img className="wr-frame-img" src={portraitLarge} onError={fallbackToSmall(portraitSmall)} alt={top.character} />
                 )}
@@ -779,7 +779,7 @@ export function WrappedPage({ channel }: { channel: string }) {
                 <img className="wr-frame-img" src={portraitLarge ?? portrait} onError={fallbackToSmall(portrait)} alt="" />
               </div>
             ) : (
-              <ClawMarks className="wr-highlight-claw" />
+              <AppEmblem className="wr-highlight-logo" />
             )}
             <h3 className="wr-highlight-title">{h.title}</h3>
             <p className="wr-lore wr-highlight-text">{h.text}</p>
@@ -803,7 +803,7 @@ export function WrappedPage({ channel }: { channel: string }) {
       key: 'finale',
       render: () => (
         <div className="wr-poster wr-finale">
-          <ClawMarks className="wr-emblem" />
+          <AppEmblem className="wr-emblem" />
           <span className="wr-eyebrow">{wt('wrapped.superlativeTitle')}</span>
           <h2 className="wr-finale-title">{narrative.superlative.title}</h2>
           <p className="wr-lore wr-finale-text">{narrative.superlative.text}</p>
@@ -877,7 +877,7 @@ export function WrappedPage({ channel }: { channel: string }) {
 
         {state.phase === 'not-generated' && (
           <div className="wrapped-slide-content wrapped-status">
-            <ClawMarks className="wr-emblem" />
+            <AppEmblem className="wr-emblem" />
             <h2>{t('wrapped.notGenerated')}</h2>
             <p className="wrapped-caption">{t('wrapped.notGeneratedHint', { channel })}</p>
             {!isAuthenticated && (
@@ -893,7 +893,7 @@ export function WrappedPage({ channel }: { channel: string }) {
 
         {state.phase === 'generate-cta' && (
           <div className="wrapped-slide-content wrapped-status">
-            <ClawMarks className="wr-emblem" />
+            <AppEmblem className="wr-emblem" />
             <h2>{t('wrapped.generateTitle')}</h2>
             <p className="wrapped-caption">{t('wrapped.generateHint')}</p>
             <div className="wrapped-lang-pick" onClick={(e) => e.stopPropagation()}>
@@ -918,7 +918,7 @@ export function WrappedPage({ channel }: { channel: string }) {
 
         {state.phase === 'not-enough-data' && (
           <div className="wrapped-slide-content wrapped-status">
-            <ClawMarks className="wr-emblem" />
+            <AppEmblem className="wr-emblem" />
             <p className="wrapped-caption">{t('wrapped.notEnoughData', { count: state.total, min: state.min })}</p>
             <a className="wrapped-back-link" href={`${base.replace(/\/$/, '')}/${channel.toLowerCase()}`} onClick={goToQueue}>
               {t('wrapped.backToQueue')}
@@ -928,7 +928,7 @@ export function WrappedPage({ channel }: { channel: string }) {
 
         {state.phase === 'error' && (
           <div className="wrapped-slide-content wrapped-status">
-            <ClawMarks className="wr-emblem" />
+            <AppEmblem className="wr-emblem" />
             <p className="wrapped-caption">{t('wrapped.generateFailed')}</p>
           </div>
         )}

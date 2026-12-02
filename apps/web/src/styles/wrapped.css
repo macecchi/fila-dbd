@@ -8,7 +8,7 @@
      LORE     the app's sans, italic — the AI-written lines
    Ranks I–V carry a rarity tint (red → purple → green → yellow → brown).
 
-   Every drawn mark (claw slashes, reaching limbs, the dial) is original SVG. The page
+   The marks are the app's emblem (tinted) and original SVG (reaching limbs, the dial). The page
    sizes itself in `em` from .wrapped-stage's font-size, so one clamp() scales a slide
    from a phone to a desktop monitor.
 
@@ -255,10 +255,14 @@
   text-wrap: pretty;
 }
 
-/* The claw slashes (marks.tsx). */
-.wr-claw {
-  fill: var(--w-blood);
-  overflow: visible;
+/* The app's emblem (marks.tsx): the header logo as a mask, painted in `color`; the box hugs the drawing. */
+.wr-logo {
+  display: block;
+  aspect-ratio: 230 / 174;
+  color: var(--w-blood);
+  background-color: currentColor;
+  -webkit-mask: url('/images/Dead-by-Daylight-Emblem.webp') center / 139% auto no-repeat;
+  mask: url('/images/Dead-by-Daylight-Emblem.webp') center / 139% auto no-repeat;
 }
 
 /* --- Numbers --- */
@@ -334,11 +338,11 @@
   filter: contrast(1.08) saturate(0.85);
 }
 
-.wr-frame-claw {
+.wr-frame-logo {
   position: absolute;
   inset: 8% 6% auto auto;
-  width: 62%;
-  fill: rgba(196, 22, 28, 0.42);
+  width: 66%;
+  color: rgba(196, 22, 28, 0.42);
 }
 
 /* --- Ranks: the list under a winner, the top requesters, the top donors --- */
@@ -479,14 +483,14 @@
   mask-image: radial-gradient(closest-side, #000 20%, transparent 100%);
 }
 
-.wr-intro-claw {
+.wr-intro-logo {
   position: absolute;
   z-index: -1;
   right: -4%;
   top: 50%;
-  width: 58%;
+  width: 64%;
   translate: 0 -50%;
-  fill: rgba(196, 22, 28, 0.26);
+  color: rgba(196, 22, 28, 0.26);
 }
 
 .wr-intro-head {
@@ -609,7 +613,7 @@
   aspect-ratio: 4 / 5;
 }
 
-.wr-champ--survivor .wr-frame-claw { fill: rgba(142, 166, 184, 0.3); }
+.wr-champ--survivor .wr-frame-logo { color: rgba(142, 166, 184, 0.3); }
 
 .wr-champ-titleblock {
   min-width: 0;
@@ -1040,7 +1044,7 @@
   aspect-ratio: 4 / 5;
 }
 
-.wr-highlight-claw { width: 4.2em; }
+.wr-highlight-logo { width: 4.6em; }
 
 .wr-highlight-title {
   margin: 0;
@@ -1082,8 +1086,7 @@
 }
 
 .wr-emblem {
-  width: 3.4em;
-  height: 3.4em;
+  width: 4.2em;
   filter: drop-shadow(0 0 1em rgba(196, 22, 28, 0.5));
 }
 

@@ -3,7 +3,7 @@ import { useTranslation } from '../i18n';
 import { useChannel } from '../store';
 import { navigate } from '../utils/helpers';
 import { CURRENT_WRAPPED_EDITION, wrappedEditionLabel } from '@filadbd/shared';
-import { ClawMarks } from './wrapped/marks';
+import { AppEmblem } from './wrapped/marks';
 import '../styles/wrapped-banner.css';
 import { API_URL } from '../config';
 
@@ -58,7 +58,7 @@ export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: 
 
   return (
     <div className="wrapped-banner">
-      <ClawMarks className="wrapped-banner-mark" />
+      <AppEmblem className="wrapped-banner-mark" />
       <span className="wrapped-banner-text">{text}</span>
       <button className="wrapped-banner-cta" onClick={open}>
         {generated ? t('wrapped.banner.watch') : t('wrapped.banner.generate')}

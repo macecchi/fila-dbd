@@ -12,13 +12,13 @@
   background: linear-gradient(90deg, rgba(94, 11, 16, 0.38), rgba(10, 10, 10, 0.9) 45%);
 }
 
-.wrapped-banner-mark { fill: var(--text-muted); }
-
 .wrapped-banner-mark {
   flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  fill: #c4161c;
+  width: 28px;
+  aspect-ratio: 230 / 174;
+  background-color: #c4161c;
+  -webkit-mask: url('/images/Dead-by-Daylight-Emblem.webp') center / 139% auto no-repeat;
+  mask: url('/images/Dead-by-Daylight-Emblem.webp') center / 139% auto no-repeat;
 }
 
 .wrapped-banner-text {
