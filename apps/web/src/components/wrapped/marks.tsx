@@ -42,11 +42,6 @@ export function RoughFilter() {
           <feTurbulence type="fractalNoise" baseFrequency="0.04 0.35" numOctaves="2" seed="7" result="n" />
           <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" />
         </filter>
-        {/* Small type (the stamps): the same wear, light enough to stay readable. */}
-        <filter id="wr-rough-fine" x="-5%" y="-10%" width="110%" height="120%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.05 0.7" numOctaves="2" seed="3" result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
       </defs>
     </svg>
   );

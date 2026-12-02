@@ -838,88 +838,89 @@
 
 .wr-month.is-peak span { color: var(--w-bone); }
 
-/* Rubber stamp. */
-.wr-stamp,
-.wr-money-stamp {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 0.15em;
-  padding: 0.45em 0.9em;
-  border: 2px solid var(--w-blood);
-  color: var(--w-blood);
+/* The record day: one ledger line under the chart. Flat and square to the page. */
+.wr-record {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  column-gap: 1em;
+  row-gap: 0.15em;
+  width: 100%;
+  padding: 0.7em 0 0.75em;
+  border-block: 1px solid var(--w-faint);
   font-family: var(--w-carved);
   text-transform: uppercase;
-  rotate: -2deg;
-  filter: url(#wr-rough-fine);
 }
 
-.wr-stamp-line {
+.wr-record-label {
+  grid-column: 1;
+  font-size: 0.72em;
+  letter-spacing: 0.26em;
+  color: var(--w-dim);
+}
+
+.wr-record-date {
+  grid-column: 1;
+  font-size: 1.25em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--w-bone);
+}
+
+.wr-record-count {
+  grid-column: 2;
+  grid-row: 1 / span 2;
   font-size: 1.05em;
   font-weight: 600;
   letter-spacing: 0.12em;
+  color: var(--w-blood);
 }
 
-.wr-stamp-date {
-  font-size: 0.74em;
-  letter-spacing: 0.26em;
-  opacity: 0.85;
-}
-
-/* --- Funniest usernames: notes torn from a journal --- */
+/* --- Funniest usernames: entries in a ledger --- */
 
 .wr-notes-stack {
   display: flex;
   flex-direction: column;
-  gap: 1.05em;
   width: 100%;
+  border-top: 1px solid var(--w-faint);
 }
 
 .wr-note {
-  position: relative;
-  max-width: 26em;
-  padding: 0.85em 1.1em 0.95em;
-  background:
-    linear-gradient(105deg, rgba(0, 0, 0, 0.1), transparent 40%, rgba(0, 0, 0, 0.14)),
-    var(--w-paper);
-  color: var(--w-ink);
-  rotate: -1.2deg;
-  clip-path: polygon(0 4%, 6% 0, 21% 3%, 38% 0, 57% 2%, 74% 0, 91% 3%, 100% 1%, 99% 46%, 100% 96%, 84% 100%, 63% 97%, 44% 100%, 22% 97%, 7% 100%, 0 96%, 1% 52%);
-  animation: wr-note-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
-
-.wr-note:nth-child(even) {
-  align-self: flex-end;
-  rotate: 1.4deg;
+  padding: 0.9em 0 0.95em;
+  border-bottom: 1px solid var(--w-faint);
+  animation: wr-note-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes wr-note-in {
-  from { opacity: 0; transform: translateY(0.8em) rotate(-3deg); }
+  from { opacity: 0; transform: translateY(0.6em); }
 }
 
 .wr-note-who {
   display: flex;
   align-items: center;
   gap: 0.5em;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.95em;
-  font-weight: 700;
-  color: #7c0f14;
+  font-family: var(--w-carved);
+  font-size: 1.35em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--w-bone);
   overflow-wrap: anywhere;
 }
 
 .wr-note-avatar {
-  width: 1.5em;
-  height: 1.5em;
+  width: 1.3em;
+  height: 1.3em;
   object-fit: cover;
-  filter: grayscale(0.6) sepia(0.3);
+  filter: grayscale(0.6);
 }
 
 .wr-note-text {
-  margin: 0.3em 0 0;
+  margin: 0.25em 0 0;
   font-family: var(--w-lore);
   font-style: italic;
   font-size: 1.02em;
   line-height: 1.4;
+  color: var(--w-dim);
 }
 
 /* --- Highlights --- */
@@ -946,89 +947,6 @@
 }
 
 .wr-highlight-text { font-size: 1.22em; }
-
-/* --- Money (the streamer only) --- */
-
-.wr-money { gap: 0.8em; }
-
-.wr-money-amount {
-  display: flex;
-  align-items: center;
-  gap: 0.25em;
-  font-family: var(--w-carved);
-  font-size: 4em;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--w-bone);
-}
-
-/* Hidden amounts are blacked out like a redacted file, and never reach the DOM. */
-.wr-redact-cur {
-  margin-right: 0.3em;
-  color: var(--w-dim);
-}
-
-.wr-redact {
-  display: inline-block;
-  width: 3.4em;
-  height: 0.82em;
-  background: #000;
-  box-shadow: 0 0 0 1px rgba(220, 213, 198, 0.14);
-  rotate: -0.6deg;
-  vertical-align: -0.08em;
-}
-
-.wr-money-label,
-.wr-money-donors-head {
-  font-family: var(--w-carved);
-  font-size: 0.86em;
-  letter-spacing: 0.26em;
-  text-transform: uppercase;
-  color: var(--w-dim);
-}
-
-.wr-money-donors {
-  width: 100%;
-  margin-top: 0.5em;
-}
-
-.wr-money-donors-head { margin-bottom: 0.5em; }
-
-.wr-ranks--money .wr-rank:first-child .wr-rank-name { font-size: 1.25em; }
-.wr-ranks--money .wr-rank:first-child { padding-block: 0.5em; }
-.wr-ranks--money .wr-rank-count { color: var(--w-bone); letter-spacing: 0.04em; }
-
-.wr-money-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.9em 1.2em;
-  margin-top: 0.3em;
-}
-
-.wrapped-money-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5em;
-  padding: 0.5em 0.9em;
-  background: rgba(0, 0, 0, 0.5);
-  border: 1px solid rgba(220, 213, 198, 0.3);
-  color: var(--w-bone);
-  font-family: var(--w-carved);
-  font-size: 0.82em;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.wrapped-money-toggle:hover { border-color: var(--w-bone); }
-
-.wr-money-stamp {
-  font-size: 0.74em;
-  font-weight: 600;
-  letter-spacing: 0.22em;
-  padding: 0.4em 0.8em;
-}
 
 /* --- Persona / finale --- */
 
@@ -1113,7 +1031,6 @@
 .wrapped-share-btn:hover { background: #e01f26; }
 .wrapped-share-btn:active { translate: 0 1px; }
 .wrapped-share-btn:focus-visible,
-.wrapped-money-toggle:focus-visible,
 .wrapped-nav:focus-visible,
 .wrapped-close:focus-visible,
 .wrapped-share-float:focus-visible { outline: 2px solid var(--w-bone); outline-offset: 2px; }
@@ -1403,7 +1320,6 @@
   .wr-persona-title { font-size: 3.2em; }
   .wr-finale-title { font-size: 2.7em; }
   .wr-highlight-title { font-size: 2.4em; }
-  .wr-money-amount { font-size: 3.2em; }
   .wr-ranks--people .wr-rank:first-child .wr-rank-name { font-size: 1.4em; }
 
   .wr-ratio-body {

@@ -42,7 +42,7 @@ describe('computeWrappedStats', () => {
       { donor: 'zed', character: 'Wraith', room: 'other' },
     ]);
 
-    const { stats, priv, requesterNames } = await computeWrappedStats(d1, 'streamer', CURRENT_WRAPPED_EDITION);
+    const { stats, requesterNames } = await computeWrappedStats(d1, 'streamer', CURRENT_WRAPPED_EDITION);
 
     expect(stats.totalRequests).toBe(6);
     expect(stats.doneRequests).toBe(5);
@@ -59,18 +59,13 @@ describe('computeWrappedStats', () => {
     expect(stats.loyalFan).toMatchObject({ character: 'Huntress', count: 3 });
     expect(new Set(requesterNames.map((n) => n.toLowerCase()))).toEqual(new Set(['ana', 'beto']));
 
-    // Money counts every donation that happened, a "no request" one included; not a deleted one.
-    expect(priv.donationCount).toBe(4);
-    expect(priv.totalAmount).toBe(85);
-    expect(priv.biggestDonation).toMatchObject({ donor: 'dani', amount: 50 });
   });
 
   it('answers with zeros for a room with nothing in the edition', async () => {
     const d1 = await seed([{ donor: 'ana', character: 'Huntress', timestamp: '2027-02-01T00:00:00.000Z' }]);
-    const { stats, priv } = await computeWrappedStats(d1, 'streamer', CURRENT_WRAPPED_EDITION);
+    const { stats } = await computeWrappedStats(d1, 'streamer', CURRENT_WRAPPED_EDITION);
     expect(stats.totalRequests).toBe(0);
     expect(stats.topKillers).toEqual([]);
     expect(stats.busiestDay).toBeNull();
-    expect(priv.totalAmount).toBe(0);
   });
 });

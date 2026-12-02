@@ -265,7 +265,8 @@ filter (`#wr-rough`) for titles and numbers, serif italic for the AI-written lin
   limbs, the killer/survivor dial). Don't add the game's logo, icons or UI art to these pages;
   character portraits are the only game images, as in the queue.
 - No purple, no gradient-clipped text, no pill buttons, no rounded cards: that is the look it
-  replaced.
+  replaced. Nothing tilted either: no rubber stamps, no rotated notes or badges. Everything
+  sits square to the page.
 - Slides are sized in `em` from `.wrapped-stage`'s `font-size` clamp, so one value scales a
   slide from a phone to a desktop. Add new slide CSS in `em`, not `rem`.
 - The video export draws the same design on a canvas (`PALETTE`, `drawCarved`, `drawClaw` in
@@ -366,14 +367,15 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
 - `wrapped` table — one generated Retrospectiva payload per room per edition (JSON in
   `payload`). Stats are SQL aggregations over `requests` (`computeWrappedStats` in
   `src/wrapped.ts`; they read the room's whole history through `idx_requests_room`, so a
-  generation costs about fifteen passes over the room's rows, capped at 5 a day per room in
+  generation costs about a dozen passes over the room's rows, capped at 5 a day per room in
   KV); the narrative (persona, captions, highlights, funniest usernames) is one Gemini call. A
   failed narrative stores nothing and is a `warn`: the streamer sees "try again". The whole
   retrospective is single-language: the owner picks pt-BR or en when generating, and the page
   renders every label from `payload.language` (`tLocale`), whatever the viewer's app locale.
-  The stored payload includes the private money section; the public endpoint
-  (`GET /rooms/:roomId/wrapped/:edition`) strips it, the owner endpoints
-  (`GET/POST /api/wrapped/:edition[/generate]`) return it. Editions live in
+  The payload holds no money (no totals, no top donors: streamers track that in their
+  donation platform, and a second number that can disagree only confuses), so streamer and
+  viewers read the same one from `GET /rooms/:roomId/wrapped/:edition`; only
+  `POST /api/wrapped/:edition/generate` is the owner's. Editions live in
   `packages/shared/src/wrapped.ts` (`WRAPPED_EDITIONS`): add an entry to open the next one.
   ⚠️ `doneRequests` counts `done = 1`, which before `deleted_at` existed also covered deleted
   requests (see above), so it overstates "played" for old history.

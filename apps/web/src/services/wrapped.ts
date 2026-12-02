@@ -25,7 +25,7 @@ async function parseWrapped(res: Response): Promise<WrappedPayload> {
   return data.wrapped;
 }
 
-// Public payload (money stats stripped server-side).
+// The stored payload: the same for the streamer and for viewers.
 export async function fetchPublicWrapped(channel: string, edition: string): Promise<WrappedPayload> {
   const res = await fetch(`${API_URL}/rooms/${channel.toLowerCase()}/wrapped/${edition}`);
   return parseWrapped(res);
@@ -36,17 +36,6 @@ export async function fetchPublicWrapped(channel: string, edition: string): Prom
 // this is never sent and the server would ignore it anyway.
 const devChannel = (channel: string): string | undefined =>
   import.meta.env.DEV ? channel.toLowerCase() : undefined;
-
-// Owner's full payload (includes private money stats).
-export async function fetchOwnerWrapped(edition: string, channel: string): Promise<WrappedPayload> {
-  const token = await useAuth.getState().getAccessToken();
-  if (!token) throw new WrappedError('failed');
-  const dev = devChannel(channel);
-  const res = await fetch(`${API_URL}/api/wrapped/${edition}${dev ? `?channel=${dev}` : ''}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  return parseWrapped(res);
-}
 
 // `language` is baked into the payload — the whole retrospective (narrative
 // and UI labels) renders in it, for every viewer.

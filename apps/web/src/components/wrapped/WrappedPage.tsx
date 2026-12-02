@@ -6,7 +6,7 @@ import { useTranslation, tLocale, type Locale } from '../../i18n';
 import { navigate } from '../../utils/helpers';
 import { getCharacterPortrait, getCharacterPortraitLarge, tryLocalMatch } from '../../data/characters';
 import { CURRENT_WRAPPED_EDITION, getWrappedEdition, type WrappedPayload, type WrappedLanguage } from '@filadbd/shared';
-import { fetchPublicWrapped, fetchOwnerWrapped, generateWrapped, WrappedError } from '../../services/wrapped';
+import { fetchPublicWrapped, generateWrapped, WrappedError } from '../../services/wrapped';
 import { ClawMarks, ReachingLimbs, RoughFilter, SplitDial } from './marks';
 import '../../styles/wrapped.css';
 
@@ -92,10 +92,6 @@ function formatDay(date: string, locale: string): string {
   return locale === 'en' ? `${MONTH_NAMES_EN[parseInt(m, 10) - 1]} ${parseInt(d, 10)}, ${y}` : `${parseInt(d, 10)} de ${MONTH_NAMES_PT[parseInt(m, 10) - 1]} de ${y}`;
 }
 
-function formatBRL(value: number): string {
-  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-}
-
 // Large (lg/) portraits may not exist for every character (freshly added
 // ones the scrape hasn't picked up yet, or future data). Degrade to the
 // small queue-avatar portrait rather than a broken image.
@@ -118,7 +114,7 @@ function portraitsByName(name: string | undefined): { small?: string; large?: st
 
 // Number pop-in (transitions.dev): every displayed number reveals digit by
 // digit, each popping in with a staggered overshoot. Keying each char by its
-// value makes the animation re-run when the text changes (e.g. money reveal).
+// value makes the animation re-run when the text changes .
 function PopDigits({ value, delay = 0, step = 0.07 }: { value: string | number; delay?: number; step?: number }) {
   const chars = String(value).split('');
   return (
@@ -184,18 +180,6 @@ function BigNumber({ value, format }: { value: number; format: (v: number) => st
   );
 }
 
-function EyeIcon({ open }: { open: boolean }) {
-  return open ? (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" /><circle cx="12" cy="12" r="2.5" />
-    </svg>
-  ) : (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 3l18 18" /><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 6 10 6a17 17 0 0 1-2.9 3.4M6.6 6.6A16.4 16.4 0 0 0 2 11s3.5 6 10 6c1.4 0 2.7-.3 3.8-.7" />
-    </svg>
-  );
-}
-
 export function WrappedPage({ channel }: { channel: string }) {
   const { t, locale } = useTranslation();
   const { isAuthenticated, user, login } = useAuth();
@@ -213,7 +197,6 @@ export function WrappedPage({ channel }: { channel: string }) {
   useLayoutEffect(() => {
     stageRef.current?.scrollTo(0, 0);
   }, [index]);
-  const [showMoney, setShowMoney] = useState(false);
   const [generatingMsg, setGeneratingMsg] = useState(0);
   // Language the retrospective will be generated in (owner picks on the CTA).
   const [genLang, setGenLang] = useState<WrappedLanguage>(locale);
@@ -232,7 +215,7 @@ export function WrappedPage({ channel }: { channel: string }) {
     setState({ phase: 'loading' });
     const load = async () => {
       try {
-        const payload = isOwner ? await fetchOwnerWrapped(edition, channel) : await fetchPublicWrapped(channel, edition);
+        const payload = await fetchPublicWrapped(channel, edition);
         if (!cancelled) setState({ phase: 'ready', payload });
       } catch (e) {
         if (cancelled) return;
@@ -324,7 +307,6 @@ export function WrappedPage({ channel }: { channel: string }) {
     if (state.phase !== 'ready') return [];
     const { payload } = state;
     const { stats } = payload;
-    const priv = payload.private;
     const vodThumb = payload.media?.vodThumbs?.[0];
     // Same as pageLang — every slide renders in the payload's baked language.
     const lang: Locale = payload.language ?? 'pt-BR';
@@ -567,9 +549,10 @@ export function WrappedPage({ channel }: { channel: string }) {
               </div>
             )}
             {stats.busiestDay && (
-              <div className="wr-stamp">
-                <span className="wr-stamp-line">{popCount('wrapped.timelineBusiestDay', stats.busiestDay.count)}</span>
-                <span className="wr-stamp-date">{formatDay(stats.busiestDay.date, lang)}</span>
+              <div className="wr-record">
+                <span className="wr-record-label">{wt('wrapped.timelineBusiestDay')}</span>
+                <span className="wr-record-date">{formatDay(stats.busiestDay.date, lang)}</span>
+                <span className="wr-record-count">{popCount('wrapped.requestersCount', stats.busiestDay.count)}</span>
               </div>
             )}
             {narrative.captions.timeline && <p className="wr-lore">{narrative.captions.timeline}</p>}
@@ -588,7 +571,7 @@ export function WrappedPage({ channel }: { channel: string }) {
               {narrative.funniestNames.map((f, i) => {
                 const avatar = avatarFor(f.name);
                 return (
-                  <div className="wr-note" key={f.name} style={{ animationDelay: `${0.15 + i * 0.3}s` }}>
+                  <div className="wr-note" key={f.name} style={{ animationDelay: `${0.15 + i * 0.25}s` }}>
                     <div className="wr-note-who">
                       {avatar && <img className="wr-note-avatar" src={avatar} alt="" />}
                       <span>{f.name}</span>
@@ -620,52 +603,6 @@ export function WrappedPage({ channel }: { channel: string }) {
             )}
             <h3 className="wr-highlight-title wr-rough">{h.title}</h3>
             <p className="wr-lore wr-highlight-text">{h.text}</p>
-          </div>
-        ),
-      });
-    }
-
-    if (priv && priv.donationCount > 0) {
-      // Redacted in STATE, not CSS: when hidden, the real digits are never
-      // rendered into the DOM (devtools / a11y tree / entrance-animation safe).
-      const hidden = <><span className="wr-redact-cur">R$</span><span className="wr-redact" /></>;
-      built.push({
-        key: 'money',
-        render: () => (
-          <div className="wr-poster wr-money">
-            <span className="wr-eyebrow">{wt('wrapped.moneyTitle')}</span>
-            <div className="wr-money-amount">
-              {showMoney ? <PopNumber n={priv.totalAmount} format={formatBRL} /> : hidden}
-            </div>
-            <div className="wr-money-label">{wt('wrapped.moneyTotal')}</div>
-            {priv.topDonors.length > 0 && (
-              <div className="wr-money-donors">
-                <div className="wr-money-donors-head">{wt('wrapped.moneyTopDonors')}</div>
-                <ol className="wr-ranks wr-ranks--people wr-ranks--money">
-                  {priv.topDonors.map((d, i) => {
-                    const avatar = avatarFor(d.donor);
-                    const max = Math.max(...priv.topDonors.map((x) => x.total));
-                    return (
-                      <li key={d.donor} className={`wr-rank wr-rar-${i + 1}`}>
-                        <span className="wr-rank-pos"><b>{ROMAN[i]}</b></span>
-                        {avatar && <img className="wr-rank-thumb" src={avatar} alt="" />}
-                        <span className="wr-rank-name">{d.donor}</span>
-                        <span className="wr-rank-count">{showMoney ? <PopNumber n={d.total} format={formatBRL} /> : hidden}</span>
-                        {rankBar(d.total, max)}
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
-            )}
-            <div className="wr-money-actions">
-              <button className="wrapped-money-toggle" onClick={(e) => { e.stopPropagation(); setShowMoney((s) => !s); }}>
-                <EyeIcon open={!showMoney} />
-                {showMoney ? wt('wrapped.moneyHide') : wt('wrapped.moneyReveal')}
-              </button>
-              <div className="wr-money-stamp">{wt('wrapped.moneyPrivate')}</div>
-            </div>
-            {narrative.captions.money && <p className="wr-lore">{narrative.captions.money}</p>}
           </div>
         ),
       });
@@ -715,7 +652,7 @@ export function WrappedPage({ channel }: { channel: string }) {
     });
 
     return built;
-  }, [state, showMoney, wt, channel, isOwner, handleGenerate, goToQueue, shareOpenFinale, exportUrl, copyLink, canNativeShare, nativeShare, navigateToExport]);
+  }, [state, wt, channel, isOwner, handleGenerate, goToQueue, shareOpenFinale, exportUrl, copyLink, canNativeShare, nativeShare, navigateToExport]);
 
   const goTo = useCallback((next: number) => {
     setIndex((_) => Math.max(0, Math.min(slides.length - 1, next)));

@@ -1,6 +1,5 @@
 import type {
   WrappedStats,
-  WrappedPrivate,
   WrappedNarrative,
   WrappedEdition,
   WrappedLanguage,
@@ -27,11 +26,11 @@ export class NarrativeError extends Error {
 
 // Requests that count as real character requests for stats. `type = 'none'`
 // rows are detected non-requests (small talk donations etc.) — excluded from
-// request stats but their money still counts toward donation totals. A row the
+// the stats. A row the
 // Worker never managed to identify ("Identificando...") names no character either.
 //
 // These read a room's whole history through `idx_requests_room` (done and pending
-// alike, so neither partial index fits): about fifteen passes over the room's rows
+// alike, so neither partial index fits): about a dozen passes over the room's rows
 // per generation, which the daily limit keeps to a handful of runs.
 const REQ_FILTER = `room_id = ?1 AND deleted_at IS NULL AND timestamp >= ?2 AND timestamp < ?3 AND type != 'none' AND needs_identification = 0`;
 
@@ -39,7 +38,7 @@ export async function computeWrappedStats(
   db: D1Database,
   roomId: string,
   edition: WrappedEdition
-): Promise<{ stats: WrappedStats; priv: WrappedPrivate; sampleMessages: string[]; requesterNames: string[] }> {
+): Promise<{ stats: WrappedStats; sampleMessages: string[]; requesterNames: string[] }> {
   const bind = [roomId, edition.start, edition.end] as const;
 
   const [
@@ -52,9 +51,6 @@ export async function computeWrappedStats(
     sources,
     firstRequest,
     loyalFan,
-    money,
-    topDonors,
-    biggestDonation,
     samples,
     requesterNames,
   ] = await Promise.all([
@@ -113,28 +109,6 @@ export async function computeWrappedStats(
        GROUP BY LOWER(donor), character ORDER BY count DESC LIMIT 1`
     ).bind(...bind).first<{ donor: string; character: string; count: number }>(),
 
-    // Money stats include ALL donation rows in range (even type='none' — the
-    // donation happened regardless of whether it carried a request).
-    db.prepare(
-      `SELECT COUNT(*) AS donation_count, COALESCE(SUM(amount_val), 0) AS total_amount FROM requests
-       WHERE room_id = ?1 AND deleted_at IS NULL AND timestamp >= ?2 AND timestamp < ?3
-         AND source = 'donation' AND amount_val > 0`
-    ).bind(...bind).first<{ donation_count: number; total_amount: number }>(),
-
-    db.prepare(
-      `SELECT donor, SUM(amount_val) AS total FROM requests
-       WHERE room_id = ?1 AND deleted_at IS NULL AND timestamp >= ?2 AND timestamp < ?3
-         AND source = 'donation' AND amount_val > 0
-       GROUP BY LOWER(donor) ORDER BY total DESC LIMIT 5`
-    ).bind(...bind).all<{ donor: string; total: number }>(),
-
-    db.prepare(
-      `SELECT donor, amount_val AS amount, character FROM requests
-       WHERE room_id = ?1 AND deleted_at IS NULL AND timestamp >= ?2 AND timestamp < ?3
-         AND source = 'donation' AND amount_val > 0
-       ORDER BY amount_val DESC, timestamp ASC LIMIT 1`
-    ).bind(...bind).first<{ donor: string; amount: number; character: string }>(),
-
     // Sample of real messages for the LLM (longest ones carry the most voice).
     db.prepare(
       `SELECT donor, message, character FROM requests
@@ -175,25 +149,17 @@ export async function computeWrappedStats(
     loyalFan: loyalFan && loyalFan.count >= 3 ? loyalFan : null,
   };
 
-  const priv: WrappedPrivate = {
-    totalAmount: Math.round((money?.total_amount ?? 0) * 100) / 100,
-    donationCount: money?.donation_count ?? 0,
-    topDonors: (topDonors.results ?? []).map((d) => ({ donor: d.donor, total: Math.round(d.total * 100) / 100 })),
-    biggestDonation: biggestDonation ?? null,
-  };
-
   const sampleMessages = (samples.results ?? []).map(
     (s) => `${s.donor}${s.character ? ` (pediu ${s.character})` : ''}: ${s.message.slice(0, 200)}`
   );
 
-  return { stats, priv, sampleMessages, requesterNames: (requesterNames.results ?? []).map((r) => r.donor) };
+  return { stats, sampleMessages, requesterNames: (requesterNames.results ?? []).map((r) => r.donor) };
 }
 
 function buildNarrativePrompt(
   language: WrappedLanguage,
   channelName: string,
   stats: WrappedStats,
-  priv: WrappedPrivate,
   sampleMessages: string[],
   requesterNames: string[]
 ): string {
@@ -203,11 +169,6 @@ function buildNarrativePrompt(
 <stats>
 ${JSON.stringify(stats, null, 2)}
 </stats>
-
-<private_money>
-Total raised in donations: R$ ${priv.totalAmount} across ${priv.donationCount} donations.
-Biggest donation: ${priv.biggestDonation ? `R$ ${priv.biggestDonation.amount} from ${priv.biggestDonation.donor}` : 'none'}.
-</private_money>
 
 <real_messages>
 ${sampleMessages.join('\n')}
@@ -225,7 +186,7 @@ Return ONLY JSON:
 - personaTitle: a "personality" title for the community/streamer based on the data (e.g. "The Huntress Nation", "Temple of Killer Terror"). Creative and specific to this channel.
 - personaText: 1 sentence explaining the title.
 - intro: 1 opening sentence for the wrapped, building anticipation.
-- captions: a short, witty caption for each slide — totals (total requests), topKiller, topSurvivor, ratio (killer vs survivor split), requesters (who requested most), timeline (record month/day), money (donations — owner-only; do NOT cite amounts, comment on the community's support).
+- captions: a short, witty caption for each slide — totals (total requests), topKiller, topSurvivor, ratio (killer vs survivor split), requesters (who requested most), timeline (record month/day). Never mention money or donation amounts.
 - funniestNames: 2 to 4 genuinely funny/creative usernames picked EXACTLY as they appear in <usernames> (puns, references, absurdities). For each, a short good-humored comment celebrating the name (never mocking the person). If no name is truly funny, return an empty array — don't force it.
 - highlights: 2 to 3 highlights that only make sense FOR THIS CHANNEL — pick what's unusual in the data (a fan obsessed with one character, an explosive day, one request source dominating, a memorable real message from above, etc). Each with title and text; when the highlight is about a specific character, also include character with their exact OFFICIAL name (the first name from the stats list, e.g. "Hag") — omit character when there isn't one. No emojis in any text.
 - superlative: a final yearbook-style superlative "award" (title + text), specific to this channel.`;
@@ -235,11 +196,6 @@ Return ONLY JSON:
 <estatisticas>
 ${JSON.stringify(stats, null, 2)}
 </estatisticas>
-
-<financeiro_privado>
-Total arrecadado em donates: R$ ${priv.totalAmount} em ${priv.donationCount} donates.
-Maior donate: ${priv.biggestDonation ? `R$ ${priv.biggestDonation.amount} de ${priv.biggestDonation.donor}` : 'nenhum'}.
-</financeiro_privado>
 
 <mensagens_reais>
 ${sampleMessages.join('\n')}
@@ -257,7 +213,7 @@ Retorne APENAS JSON:
 - personaTitle: um título de "personalidade" para a comunidade/streamer baseado nos dados (ex: "A Nação da Huntress", "Templo do Terror dos Killers"). Criativo e específico deste canal.
 - personaText: 1 frase explicando o título.
 - intro: 1 frase de abertura da retrospectiva, criando expectativa.
-- captions: legenda curta e espirituosa para cada slide — totals (total de pedidos), topKiller, topSurvivor, ratio (proporção killer vs survivor), requesters (quem mais pediu), timeline (mês/dia recorde), money (arrecadação — só o dono vê; NÃO cite valores, comente o apoio da comunidade).
+- captions: legenda curta e espirituosa para cada slide — totals (total de pedidos), topKiller, topSurvivor, ratio (proporção killer vs survivor), requesters (quem mais pediu), timeline (mês/dia recorde). Nunca fale de dinheiro nem de valores de donate.
 - funniestNames: 2 a 4 nomes de usuário genuinamente engraçados/criativos escolhidos EXATAMENTE como aparecem em <nomes_de_usuarios> (trocadilhos, referências, absurdos). Para cada um, um comment curto e bem-humorado celebrando o nome (nunca zombando da pessoa). Se nenhum nome for realmente engraçado, retorne array vazio — não force.
 - highlights: 2 a 3 destaques que só fazem sentido PARA ESTE CANAL — escolha o que os dados têm de incomum (um fã obcecado por um personagem, um dia explosivo, domínio de uma fonte de pedidos, uma mensagem marcante das reais acima, etc). Cada um com title e text; quando o destaque for sobre um personagem específico, inclua também character com o nome OFICIAL exato dele (o primeiro nome da lista de estatísticas, ex: "Hag") — omita character quando não houver um. Não use emojis em nenhum texto.
 - superlative: um "prêmio" final no estilo superlativo de anuário (title + text), específico deste canal.`;
@@ -300,7 +256,6 @@ async function narrativeAttempt(
                   ratio: { type: 'string' },
                   requesters: { type: 'string' },
                   timeline: { type: 'string' },
-                  money: { type: 'string' },
                 },
               },
               highlights: {
@@ -368,13 +323,12 @@ export async function generateWrappedNarrative(
   roomId: string,
   channelName: string,
   stats: WrappedStats,
-  priv: WrappedPrivate,
   sampleMessages: string[],
   requesterNames: string[],
   apiKey: string,
   language: WrappedLanguage = 'pt-BR'
 ): Promise<{ narrative: WrappedNarrative; model: string }> {
-  const prompt = buildNarrativePrompt(language, channelName, stats, priv, sampleMessages, requesterNames);
+  const prompt = buildNarrativePrompt(language, channelName, stats, sampleMessages, requesterNames);
 
   for (let attempt = 0; attempt < NARRATIVE_ATTEMPTS; attempt++) {
     try {

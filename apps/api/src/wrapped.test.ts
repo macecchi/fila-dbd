@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { sign } from 'hono/jwt';
 import app from './index';
 import { computeWrappedStats, generateWrappedNarrative } from './wrapped';
-import type { WrappedStats, WrappedPrivate, WrappedNarrative, WrappedPayload } from '@filadbd/shared';
+import type { WrappedStats, WrappedNarrative, WrappedPayload } from '@filadbd/shared';
 
 vi.mock('./gemini', () => ({ extractCharacters: vi.fn() }));
 vi.mock('./wrapped', () => ({
@@ -38,13 +38,6 @@ const STATS: WrappedStats = {
   sources: { donation: 80, resub: 10, chat: 25, manual: 5 },
   firstRequest: { donor: 'viewer1', character: 'Huntress', timestamp: '2026-01-05T20:00:00Z' },
   loyalFan: { donor: 'viewer2', character: 'Pig', count: 8 },
-};
-
-const PRIV: WrappedPrivate = {
-  totalAmount: 1234.5,
-  donationCount: 80,
-  topDonors: [{ donor: 'whale', total: 500 }],
-  biggestDonation: { donor: 'whale', amount: 100, character: 'Nurse' },
 };
 
 const NARRATIVE: WrappedNarrative = {
@@ -122,47 +115,28 @@ const STORED_PAYLOAD: WrappedPayload = {
   generatedAt: '2026-08-01T00:00:00Z',
   stats: STATS,
   narrative: NARRATIVE,
-  private: PRIV,
 };
 
 describe('Wrapped endpoints', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockCompute.mockResolvedValue({ stats: STATS, priv: PRIV, sampleMessages: [], requesterNames: ['viewer1'] });
+    mockCompute.mockResolvedValue({ stats: STATS, sampleMessages: [], requesterNames: ['viewer1'] });
     mockNarrative.mockResolvedValue({ narrative: NARRATIVE, model: 'gemini-3.6-flash' });
   });
 
   describe('GET /rooms/:roomId/wrapped/:edition (public)', () => {
-    it('returns payload with private section stripped', async () => {
+    it('returns the stored payload', async () => {
       const db = createMockDB();
       db._routes.push({ match: 'FROM wrapped', first: { payload: JSON.stringify(STORED_PAYLOAD) } });
       const res = await app.request('/rooms/streamer/wrapped/2026', {}, makeEnv(db), executionCtx);
       expect(res.status).toBe(200);
       const body = await res.json() as { wrapped: WrappedPayload };
       expect(body.wrapped.stats.totalRequests).toBe(120);
-      expect(body.wrapped.private).toBeUndefined();
     });
 
     it('404s when not generated', async () => {
       const res = await app.request('/rooms/streamer/wrapped/2026', {}, makeEnv(), executionCtx);
       expect(res.status).toBe(404);
-    });
-  });
-
-  describe('GET /api/wrapped/:edition (owner)', () => {
-    it('requires auth', async () => {
-      const res = await app.request('/api/wrapped/2026', {}, makeEnv(), executionCtx);
-      expect(res.status).toBe(401);
-    });
-
-    it('returns full payload including private for the owner', async () => {
-      const db = createMockDB();
-      db._routes.push({ match: 'FROM wrapped', first: { payload: JSON.stringify(STORED_PAYLOAD) } });
-      const token = await createTestToken();
-      const res = await app.request('/api/wrapped/2026', { headers: { Authorization: `Bearer ${token}` } }, makeEnv(db), executionCtx);
-      expect(res.status).toBe(200);
-      const body = await res.json() as { wrapped: WrappedPayload };
-      expect(body.wrapped.private?.totalAmount).toBe(1234.5);
     });
   });
 
@@ -174,7 +148,7 @@ describe('Wrapped endpoints', () => {
     });
 
     it('422s when there is not enough data', async () => {
-      mockCompute.mockResolvedValue({ stats: { ...STATS, totalRequests: 3 }, priv: PRIV, sampleMessages: [], requesterNames: [] });
+      mockCompute.mockResolvedValue({ stats: { ...STATS, totalRequests: 3 }, sampleMessages: [], requesterNames: [] });
       const token = await createTestToken();
       const res = await app.request('/api/wrapped/2026/generate', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }, makeEnv(), executionCtx);
       expect(res.status).toBe(422);
@@ -192,7 +166,6 @@ describe('Wrapped endpoints', () => {
       const body = await res.json() as { wrapped: WrappedPayload };
       expect(body.wrapped.edition).toBe('2026');
       expect(body.wrapped.narrative.personaTitle).toBe('A Nação da Huntress');
-      expect(body.wrapped.private?.totalAmount).toBe(1234.5);
       expect(body.wrapped.channel.displayName).toBe('Streamer');
 
       const insert = db._runs.find((r) => r.sql.includes('INSERT INTO wrapped'));
@@ -200,7 +173,8 @@ describe('Wrapped endpoints', () => {
       expect(insert!.bindings[0]).toBe('streamer');
       expect(insert!.bindings[1]).toBe('2026');
       const stored = JSON.parse(insert!.bindings[2] as string) as WrappedPayload;
-      expect(stored.private?.totalAmount).toBe(1234.5);
+      expect(stored.stats.totalRequests).toBe(120);
+      expect(JSON.stringify(stored)).not.toMatch(/amount|private/i);
     });
 
     it('enforces the daily generation limit', async () => {

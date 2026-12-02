@@ -403,22 +403,8 @@ function devWrappedRoomOverride(env: Bindings, requested: string | undefined): s
   return requested.toLowerCase();
 }
 
-// GET /api/wrapped/:edition — owner's full payload (includes private money stats)
-api.get("/wrapped/:edition", async (c) => {
-  const user = c.get("jwtPayload");
-  const roomId = devWrappedRoomOverride(c.env, c.req.query("channel")) ?? user.login.toLowerCase();
-  const edition = c.req.param("edition");
-
-  const row = await c.env.DB.prepare(
-    "SELECT payload FROM wrapped WHERE room_id = ? AND edition = ?"
-  ).bind(roomId, edition).first<{ payload: string }>();
-
-  if (!row) return c.json({ error: "not_generated" }, 404);
-  return c.json({ wrapped: JSON.parse(row.payload) as WrappedPayload });
-});
-
 // POST /api/wrapped/:edition/generate — compute stats, run the LLM narrative,
-// cache in D1, return the full payload. Owner-only (room = JWT login; in local
+// cache in D1, return the payload. Owner-only (room = JWT login; in local
 // dev a `channel` body param may target another room, see devWrappedRoomOverride).
 api.post("/wrapped/:edition/generate", async (c) => {
   const user = c.get("jwtPayload");
@@ -441,7 +427,7 @@ api.post("/wrapped/:edition/generate", async (c) => {
     return c.json({ error: "daily_limit_exceeded", limit: DAILY_WRAPPED_GENERATE_LIMIT }, 429);
   }
 
-  const { stats, priv, sampleMessages, requesterNames } = await computeWrappedStats(c.env.DB, roomId, edition);
+  const { stats, sampleMessages, requesterNames } = await computeWrappedStats(c.env.DB, roomId, edition);
 
   if (stats.totalRequests < WRAPPED_MIN_REQUESTS) {
     return c.json({ error: "not_enough_data", minRequests: WRAPPED_MIN_REQUESTS, totalRequests: stats.totalRequests }, 422);
@@ -466,7 +452,7 @@ api.post("/wrapped/:edition/generate", async (c) => {
   let vodThumbs: string[];
   try {
     [narrativeResult, vodThumbs] = await Promise.all([
-      generateWrappedNarrative(roomId, channelName, stats, priv, sampleMessages, requesterNames, c.env.GEMINI_API_KEY, language),
+      generateWrappedNarrative(roomId, channelName, stats, sampleMessages, requesterNames, c.env.GEMINI_API_KEY, language),
       token ? fetchRecentVodThumbs(roomId, token, c.env.TWITCH_CLIENT_ID) : Promise.resolve([]),
     ]);
   } catch (e) {
@@ -482,7 +468,6 @@ api.post("/wrapped/:edition/generate", async (c) => {
   if (token) {
     const featured = [
       ...stats.topRequesters.map((r) => r.donor),
-      ...priv.topDonors.map((d) => d.donor),
       ...narrative.funniestNames.map((f) => f.name),
       ...(stats.loyalFan ? [stats.loyalFan.donor] : []),
     ];
@@ -512,7 +497,6 @@ api.post("/wrapped/:edition/generate", async (c) => {
     generatedAt: new Date().toISOString(),
     stats,
     narrative,
-    private: priv,
   };
 
   await c.env.DB.prepare(
@@ -817,7 +801,7 @@ app.get("/rooms/search", async (c) => {
   return c.json({ rooms: results ?? [] });
 });
 
-// GET /rooms/:roomId/wrapped/:edition — public wrapped payload, money stats stripped
+// GET /rooms/:roomId/wrapped/:edition — public wrapped payload
 app.get("/rooms/:roomId/wrapped/:edition", async (c) => {
   const roomId = c.req.param("roomId").toLowerCase();
   const edition = c.req.param("edition");
@@ -828,9 +812,7 @@ app.get("/rooms/:roomId/wrapped/:edition", async (c) => {
 
   if (!row) return c.json({ error: "not_generated" }, 404);
 
-  const payload = JSON.parse(row.payload) as WrappedPayload;
-  delete payload.private;
-  return c.json({ wrapped: payload });
+  return c.json({ wrapped: JSON.parse(row.payload) as WrappedPayload });
 });
 
 app.get("/rooms/:roomId", async (c) => {
