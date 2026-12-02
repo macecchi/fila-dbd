@@ -297,8 +297,7 @@ const ptBR = {
 
   // What's new
   'whatsNew.title': '✨ Novidades',
-  'whatsNew.queueSaveFix': 'Corrigimos um bug que às vezes não salvava alterações na fila',
-  'whatsNew.performance': 'Melhorias de desempenho',
+  'whatsNew.wrapped': 'Retrospectiva: um recap da sua fila com os personagens mais pedidos, quem mais pediu e destaques da sua comunidade. Abra pelo menu.',
 
   // Push notifications
   'push.connectionLost': 'Fila DBD - Conexão perdida',

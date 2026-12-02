@@ -299,8 +299,7 @@ const en: TranslationKeys = {
 
   // What's new
   'whatsNew.title': "✨ What's new",
-  'whatsNew.queueSaveFix': 'Fixed a bug that sometimes kept queue changes from being saved',
-  'whatsNew.performance': 'Performance improvements',
+  'whatsNew.wrapped': 'Wrapped: a recap of your queue with the most requested characters, your top requesters and highlights from your community. Open it from the menu.',
 
   // Push notifications
   'push.connectionLost': 'Fila DBD - Connection lost',
