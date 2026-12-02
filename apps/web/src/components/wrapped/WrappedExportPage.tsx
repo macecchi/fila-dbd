@@ -9,6 +9,7 @@ import { getCharacterPortrait, getCharacterPortraitLarge } from '../../data/char
 import { CURRENT_WRAPPED_EDITION, type WrappedPayload } from '@filadbd/shared';
 import { fetchPublicWrapped, WrappedError } from '../../services/wrapped';
 import { AppEmblem } from './marks';
+import { PRODUCTION_HOST } from '../../services/oauthRelay';
 import '../../styles/wrapped.css';
 import '../../styles/wrapped-export.css';
 
@@ -554,7 +555,7 @@ function drawScene(
     drawCaption(ctx, narrative.superlative.text, cx, ly + 20);
   } else if (seg.key === 'finale') {
     drawEmblem(ctx, assets.emblem, cx, 840, 240, PALETTE.blood);
-    drawCarved(ctx, 'Fila DBD', cx, 1110, 110, PALETTE.bone, 'center', 900);
+    drawCarved(ctx, PRODUCTION_HOST, cx, 1110, 84, PALETTE.bone, 'center', 900);
     drawEyebrow(ctx, payload.channel.displayName, cx, 1185, 'center');
   }
 

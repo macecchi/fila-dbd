@@ -1153,10 +1153,9 @@
 .wrapped-branding {
   margin-top: 0.3em;
   font-family: var(--w-carved);
-  font-size: 0.8em;
-  letter-spacing: 0.5em;
-  text-transform: uppercase;
-  color: rgba(220, 213, 198, 0.35);
+  font-size: 0.85em;
+  letter-spacing: 0.18em;
+  color: rgba(220, 213, 198, 0.6);
 }
 
 /* ============================================================

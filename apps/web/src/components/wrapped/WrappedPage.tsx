@@ -9,6 +9,7 @@ import { CURRENT_WRAPPED_EDITION, WRAPPED_MIN_BUILDS, getWrappedEdition, type Wr
 import { fetchPublicWrapped, generateWrapped, fetchWrappedFeedback, saveWrappedFeedback, WrappedError } from '../../services/wrapped';
 import { track } from '../../services/analytics';
 import { AppEmblem, ReachingLimbs, SplitDial } from './marks';
+import { PRODUCTION_HOST } from '../../services/oauthRelay';
 import '../../styles/wrapped.css';
 
 const base = import.meta.env.BASE_URL;
@@ -829,7 +830,7 @@ export function WrappedPage({ channel }: { channel: string }) {
             </a>
           </div>
           {isOwner && <FeedbackVote wt={wt} channel={channel} edition={payload.edition} />}
-          <div className="wrapped-branding">Fila DBD</div>
+          <div className="wrapped-branding">{PRODUCTION_HOST}</div>
         </div>
       ),
     });
