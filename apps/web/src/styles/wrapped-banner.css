@@ -1,0 +1,72 @@
+/* Retrospectiva discovery banner: a strip above the channel header. Eager but tiny — the
+   wrapped page itself stays in its lazy chunk. It borrows that page's look (black, one
+   blood-red edge, hard corners) with the app's own fonts, so nothing extra is loaded. */
+
+.wrapped-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem 0.6rem 0.9rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid #c4161c;
+  background: linear-gradient(90deg, rgba(94, 11, 16, 0.38), rgba(10, 10, 10, 0.9) 45%);
+}
+
+.wrapped-banner-mark { fill: var(--text-muted); }
+
+.wrapped-banner-mark {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  fill: #c4161c;
+}
+
+.wrapped-banner-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.wrapped-banner-cta {
+  flex-shrink: 0;
+  padding: 0.4rem 0.95rem;
+  border: none;
+  background: #c4161c;
+  color: #fff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+}
+
+.wrapped-banner-cta:hover { background: #e01f26; }
+
+.wrapped-banner-dismiss {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0.25rem;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.wrapped-banner-dismiss:hover { color: var(--text); }
+
+@media (max-width: 640px) {
+  /* Two rows: mark + text on top, CTA + dismiss right-aligned below. */
+  .wrapped-banner { flex-wrap: wrap; }
+  .wrapped-banner-text { flex-basis: calc(100% - 22px - 0.75rem); }
+  .wrapped-banner-cta { margin-left: auto; }
+}
+
+@media (max-width: 480px) {
+  /* Full-bleed, like the panels at this width. */
+  .wrapped-banner {
+    border-right: none;
+  }
+}

@@ -119,6 +119,15 @@ export function getCharacterPortrait(name: string | undefined, type: string): st
     return list.find(c => c.name === name)?.portrait || list.find(c => c.aliases.includes(name))?.portrait;
 }
 
+// 512x512 portrait variant used by the Wrapped page/export, where the small
+// 200x200 queue avatars would look pixelated at the larger render sizes.
+// Same filename as the small portrait, under a `lg/` subdir — callers should
+// fall back to `getCharacterPortrait` (e.g. via <img onError>) if the large
+// file is missing for a given character.
+export function getCharacterPortraitLarge(name: string | undefined, type: string): string | undefined {
+    return getCharacterPortrait(name, type)?.replace('/portraits/', '/portraits/lg/');
+}
+
 const GENERIC_SURVIVOR_PATTERNS = [
     /\b(?:jog[aue]|uma?)\s+(?:de\s+)?surv(?:ivor)?(?:zinho|zinha)?\b/i,
     /\b(?:de\s+)?surv(?:ivor)?(?:zinho|zinha)?\b/i,

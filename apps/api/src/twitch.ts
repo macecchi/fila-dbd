@@ -1,4 +1,4 @@
-import { log } from "./log";
+import { errorMessage, log } from "./log";
 const APP_TOKEN_KV_KEY = "twitch_app_token";
 const BOT_TOKEN_KV_KEY = "bot_token";
 const BROADCASTER_ID_PREFIX = "room_uid:";
@@ -60,6 +60,26 @@ export async function getAppToken(env: TwitchEnv): Promise<string | null> {
   return data.access_token;
 }
 
+// Like getAppToken, but verifies the (possibly KV-cached) token is still
+// accepted by Twitch. A cached app token can be invalidated before its KV TTL
+// expires (e.g. client secret rotation), which makes every Helix call 401 —
+// and since our helpers are best-effort, everything silently returns empty.
+// Use this on low-frequency paths where correctness matters more than the
+// extra validate subrequest (e.g. Wrapped generation).
+export async function getValidatedAppToken(env: TwitchEnv): Promise<string | null> {
+  const token = await getAppToken(env);
+  if (!token) return null;
+
+  const res = await fetch("https://id.twitch.tv/oauth2/validate", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.ok) return token;
+
+  log.warn(null, `[twitch] cached app token rejected by validate (${res.status}); refreshing`);
+  await env.CACHE.delete(APP_TOKEN_KV_KEY);
+  return getAppToken(env);
+}
+
 function helixHeaders(token: string, clientId: string) {
   return { Authorization: `Bearer ${token}`, "Client-Id": clientId };
 }
@@ -91,6 +111,48 @@ export async function fetchStreams(logins: string[], token: string, clientId: st
     thumbnail_url: s.thumbnail_url.replace("{width}", "440").replace("{height}", "248"),
     viewer_count: s.viewer_count,
   }));
+}
+
+// Recent VOD (archive) thumbnails for a channel — visual texture for the
+// Wrapped slides. Best-effort: any failure returns [].
+export async function fetchRecentVodThumbs(
+  login: string,
+  token: string,
+  clientId: string,
+  count = 6
+): Promise<string[]> {
+  try {
+    const userRes = await fetch(`https://api.twitch.tv/helix/users?login=${encodeURIComponent(login)}`, { headers: helixHeaders(token, clientId) });
+    if (!userRes.ok) {
+      log.warn(login, `[vod-thumbs] /users failed: ${userRes.status}`);
+      return [];
+    }
+    const userData = await userRes.json() as { data?: Array<{ id: string }> };
+    const userId = userData.data?.[0]?.id;
+    if (!userId) {
+      log.warn(login, "[vod-thumbs] no Twitch user found");
+      return [];
+    }
+
+    const vodRes = await fetch(
+      `https://api.twitch.tv/helix/videos?user_id=${userId}&type=archive&first=${count}`,
+      { headers: helixHeaders(token, clientId) }
+    );
+    if (!vodRes.ok) {
+      log.warn(login, `[vod-thumbs] /videos failed: ${vodRes.status}`);
+      return [];
+    }
+    const vodData = await vodRes.json() as { data?: Array<{ thumbnail_url: string }> };
+    return (vodData.data ?? [])
+      // Helix VOD thumbnails are URL templates (`%{width}x%{height}`; streams
+      // use `{width}x{height}`) — substitute a real size so URLs are usable.
+      // Freshly-created VODs can have an empty thumbnail_url — drop those.
+      .map((v) => v.thumbnail_url.replace(/%?\{width\}/g, "640").replace(/%?\{height\}/g, "360"))
+      .filter((u) => u.startsWith("https://"));
+  } catch (e) {
+    log.warn(login, `[vod-thumbs] failed: ${errorMessage(e)}`);
+    return [];
+  }
 }
 
 export function cacheProfiles(db: D1Database, profiles: TwitchProfile[], ctx: Pick<ExecutionContext, "waitUntil">) {

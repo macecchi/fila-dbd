@@ -16,7 +16,7 @@ Before and after each feature or refactoring, evaluate how changes impact existi
 
 The web app is tuned for fast initial load. When modifying it, preserve these invariants and apply the same patterns to new code:
 
-- **Bundle** (`vite.config.ts` `manualChunks`): each major dep gets its own chunk (react, react-dom, zustand, sonner, posthog), build target `esnext`. Anything on the path of a normal visit is eager in the main entry — the channel view (`ChannelApp` + its components), `LandingPage`, and `ManualEntry`: lazy-loading something that always renders just adds a round trip mid-paint, which is what we're trying to avoid. A few kB of eager JS is cheaper than that. Lazy is for what most sessions never open: the debug panel (`#debug`), the review/import/VOD dialogs, the PostHog SDK (~100 kB gz; `services/analytics.ts` imports it after `load`, on `requestIdleCallback`, and queues events until then — never import `posthog-js` statically), and `services/vod` (imported by the recovery effect on owner channel visits, after PartyKit sync — off the paint path, and viewers never fetch it). New major dep → add a `manualChunks` entry.
+- **Bundle** (`vite.config.ts` `manualChunks`): each major dep gets its own chunk (react, react-dom, zustand, sonner, posthog), build target `esnext`. Anything on the path of a normal visit is eager in the main entry — the channel view (`ChannelApp` + its components), `LandingPage`, and `ManualEntry`: lazy-loading something that always renders just adds a round trip mid-paint, which is what we're trying to avoid. A few kB of eager JS is cheaper than that. Lazy is for what most sessions never open: the debug panel (`#debug`), the review/import/VOD dialogs, the PostHog SDK (~100 kB gz; `services/analytics.ts` imports it after `load`, on `requestIdleCallback`, and queues events until then — never import `posthog-js` statically), and `services/vod` (imported by the recovery effect on owner channel visits, after PartyKit sync — off the paint path, and viewers never fetch it), and the Wrapped page (`components/wrapped/` + `styles/wrapped.css` + `services/wrapped.ts`, route `/:channel/wrapped`, with the `uqr` QR dep of its share menu and the Oswald font, declared in `wrapped.css` and never preloaded). Its video export (`WrappedExportPage.tsx` + `styles/wrapped-export.css`, route `/:channel/wrapped/export`) is a lazy chunk of its own, never imported by `WrappedPage`. Only `WrappedBanner` (the strip above the channel header) is eager, and it asks the public endpoint 1.5s after mount instead of importing any of that. New major dep → add a `manualChunks` entry.
 - **Fonts**: self-hosted woff2, preloaded in `index.html`. Do NOT reintroduce Google Fonts (render-blocking).
 - **Critical CSS**: inlined in `index.html` `<head>` to paint the dark shell pre-bundle; keep in sync with the bg/text tokens in `base.css` to avoid reflow.
 - **Compositing (render cost)**: streamers run the site next to a game + OBS on a busy GPU, so the channel page must stay cheap to paint and composite. Measured with Chrome traces under 4× CPU throttle + software compositing, these were the costs, so keep them out:
@@ -31,7 +31,7 @@ The web app is tuned for fast initial load. When modifying it, preserve these in
   - **Context values read by memoized list items must be stable.** `ContextMenuProvider` splits a stable actions context (`useContextMenuActions`, what cards use) from the menu state; one `{ state, show, hide }` object re-rendered all cards through `memo` on every queue change. Pass primitives, not per-render objects, as card props.
 - **Instant paint**: the queue hydrates from the `fila-dbd-queue` localStorage cache and mutations (add/toggleDone/reorder) are optimistic. New persisted client state → version the key + defensive reads (`store/queueCache.ts`).
 - **Scroll**: the app owns its scroll position. `index.html` sets `history.scrollRestoration='manual'` (so reload/back-forward don't re-apply the prior offset into the cache-hydrated, full-height queue), and the page resets to the top on initial load/reload + every channel change (`App` `useLayoutEffect` on `channel`) and on push navigation (`navigate()`). Use `scrollToTop()` (`utils/helpers`), which resets **both** the window **and** `document.body.scrollTop` — ⚠️ on mobile (≤480px) `body` is the scroll container (`html` is `overflow:hidden`, `body` is `overflow:auto`/`height:100dvh`), so `window.scrollTo` alone is a no-op there. A URL hash (`#faq`/`#debug`) skips the reset so anchors still position.
-- ⚠️ **PWA service worker**: custom SW at `src/sw.ts` (VitePWA `injectManifest` — it also handles Web Push for the "you're live" notification). It must keep precaching, the `index.html` navigation fallback, and the `SKIP_WAITING` message handler — the update flow below depends on them. `index.html` + all assets are precached (`registerType: 'prompt'`), so returning users get shell/asset changes only **after the SW updates** (the "new version" toast → reload). The toast self-surfaces without a reload: `main.tsx` calls `registration.update()` on `visibilitychange`/`online` + a 30-min backstop, so an open tab detects a new deploy on refocus/reconnect. A failed check (typically a network blip on wake) retries once after 15s; only a second failure in a row is left unhandled, so PostHog reports persistent failures (a bad deploy, a broken `sw.js`) but not transient ones — don't swallow it with a bare `.catch`. If the browser dropped the registration under the open tab (no installing/waiting/active worker — Safari eviction, cleared site data), `update()` throws `InvalidStateError: newestWorker is null` on every check; the check re-registers `sw.js` instead (safe: `sw.ts` never calls `clients.claim()`, so the tab isn't reloaded). A waiting SW still needs activation (skipWaiting + reload) — a plain reload won't swap it while the tab stays open: the user clicks "Update now", or the toast auto-updates after a 60s countdown that runs unconditionally (the Update button itself is the countdown bar; dismissing the toast cancels it — `components/UpdateToast.tsx`). Include this in the Release Impact Check.
+- ⚠️ **PWA service worker**: custom SW at `src/sw.ts` (VitePWA `injectManifest` — it also handles Web Push for the "you're live" notification). It must keep precaching, the `index.html` navigation fallback, and the `SKIP_WAITING` message handler — the update flow below depends on them. `index.html` + all assets are precached (`registerType: 'prompt'`), so returning users get shell/asset changes only **after the SW updates** (the "new version" toast → reload). The toast self-surfaces without a reload: `main.tsx` calls `registration.update()` on `visibilitychange`/`online` + a 30-min backstop, so an open tab detects a new deploy on refocus/reconnect. A failed check (typically a network blip on wake) retries once after 15s; only a second failure in a row is left unhandled, so PostHog reports persistent failures (a bad deploy, a broken `sw.js`) but not transient ones — don't swallow it with a bare `.catch`. If the browser dropped the registration under the open tab (no installing/waiting/active worker — Safari eviction, cleared site data), `update()` throws `InvalidStateError: newestWorker is null` on every check; the check re-registers `sw.js` instead (safe: `sw.ts` never calls `clients.claim()`, so the tab isn't reloaded). A waiting SW still needs activation (skipWaiting + reload) — a plain reload won't swap it while the tab stays open: the user clicks "Update now", or the toast auto-updates after a 60s countdown that runs unconditionally (the Update button itself is the countdown bar; dismissing the toast cancels it — `components/UpdateToast.tsx`). Include this in the Release Impact Check. The 512×512 `portraits/lg/` set (~7 MB, Wrapped only) is left out of the precache (`globIgnores`) and fetched when a slide shows one.
 - **Verify prod behavior with the production build**, not the dev server (which serves unbundled ESM and skips the SW): `bun run --filter @filadbd/web preview` (the `preview` launch config serves `dist` on :4173). Clear the SW (unregister + delete caches) to see fresh changes.
 
 ## Structure
@@ -254,6 +254,24 @@ queue cache before reloading: `Object.keys(localStorage).filter(k => k.startsWit
 - `loadAndReplayVOD()` - VOD chat replay via GQL
 - `useRequestToasts()` - One toast, updated in place, for what arrives while the page is open (requests + skipped `type: 'none'` messages): one arrival keeps its classic look, more become "3 novos pedidos" / "Huntress e Lich · 2 mensagens sem pedidos de Ana e Beto". It waits while the streamer is off the tab and goes `READ_DELAY_MS` after they're back (`utils/toastDigest.ts`). The baseline is the queue at the first party sync
 
+## Wrapped (Retrospectiva) design
+
+The Wrapped pages have their own look, apart from the app's: the trial, not a dashboard
+(`styles/wrapped.css` opens with the rules). Black and grainy, lit from below in blood red, one
+accent colour, hard-cut frames instead of rounded cards, Oswald uppercase roughened by an SVG
+filter (`#wr-rough`) for titles and numbers, serif italic for the AI-written lines.
+
+- ⚠️ **Every mark is drawn here** (`components/wrapped/marks.tsx`: claw slashes, the reaching
+  limbs, the killer/survivor dial). Don't add the game's logo, icons or UI art to these pages;
+  character portraits are the only game images, as in the queue.
+- No purple, no gradient-clipped text, no pill buttons, no rounded cards: that is the look it
+  replaced.
+- Slides are sized in `em` from `.wrapped-stage`'s `font-size` clamp, so one value scales a
+  slide from a phone to a desktop. Add new slide CSS in `em`, not `rem`.
+- The video export draws the same design on a canvas (`PALETTE`, `drawCarved`, `drawClaw` in
+  `WrappedExportPage.tsx`): change both together.
+- Looping animations stay transform/opacity only (fog pan, spinner); the rest plays once per slide.
+
 ## Sessions & the queue switch
 
 There is no lock and no "session that owns the room". The server keeps one switch per room
@@ -345,6 +363,20 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
   cutoff, or deleted requests come back into the strip. Every list that renders the queue
   filters `!r.done` — DO add that filter to anything new that consumes the requests store
   (`hooks/useRequestToasts.tsx` needs it).
+- `wrapped` table — one generated Retrospectiva payload per room per edition (JSON in
+  `payload`). Stats are SQL aggregations over `requests` (`computeWrappedStats` in
+  `src/wrapped.ts`; they read the room's whole history through `idx_requests_room`, so a
+  generation costs about fifteen passes over the room's rows, capped at 5 a day per room in
+  KV); the narrative (persona, captions, highlights, funniest usernames) is one Gemini call. A
+  failed narrative stores nothing and is a `warn`: the streamer sees "try again". The whole
+  retrospective is single-language: the owner picks pt-BR or en when generating, and the page
+  renders every label from `payload.language` (`tLocale`), whatever the viewer's app locale.
+  The stored payload includes the private money section; the public endpoint
+  (`GET /rooms/:roomId/wrapped/:edition`) strips it, the owner endpoints
+  (`GET/POST /api/wrapped/:edition[/generate]`) return it. Editions live in
+  `packages/shared/src/wrapped.ts` (`WRAPPED_EDITIONS`): add an entry to open the next one.
+  ⚠️ `doneRequests` counts `done = 1`, which before `deleted_at` existed also covered deleted
+  requests (see above), so it overstates "played" for old history.
 - `requests.identifying_at` / `identify_attempts` — the Worker's claim and retry count while it
   identifies a request; see "The Worker identifies requests".
 - ⚠️ Timestamps are written as ISO-8601 with `Z`. Use `strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
@@ -382,6 +414,8 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
 - `fila-dbd-sidebar-hidden-v1` - set to `'1'` when the streamer hides the settings side column
   (`ChannelApp`; the queue takes the full width, a button in the queue header brings it back).
   Per-browser UI preference; absent = shown.
+- `dbd-wrapped-banner-dismissed-{edition}` - set to `'1'` when the Retrospectiva banner is
+  dismissed (`WrappedBanner`); per browser and per edition, so the next edition shows again.
 - `fila-dbd-live-notif-disabled-v1` - set to `'1'` when the streamer turns off the
   "Live notifications" toggle (Settings → Behavior); blocks the Web Push auto-subscribe in
   `services/push.ts` on that browser (turning it off also unsubscribes locally + server-side).
