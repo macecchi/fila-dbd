@@ -6,8 +6,10 @@ import { verifyJwt, type JwtPayload } from "./jwt";
 import { clipMessage, extractCharacters } from "./gemini";
 import { DAILY_EXTRACT_LIMIT, roomStatus, roomsSync, PRESENCE_TTL_MS } from "./rooms";
 import { errorMessage, log } from "./log";
-import { MAX_DONATION_REQUESTS, type RequestExtraType } from "@filadbd/shared";
-import { getAppToken, fetchProfiles, fetchStreams, cacheProfiles, sendChatMessage, checkBotIsMod } from "./twitch";
+import { MAX_DONATION_REQUESTS, type RequestExtraType, type WrappedPayload, type WrappedLanguage, type WrappedFeedback } from "@filadbd/shared";
+import { getWrappedEdition, wrappedEditionLabel, WRAPPED_MIN_REQUESTS } from "@filadbd/shared";
+import { computeWrappedStats, generateWrappedNarrative, NarrativeError } from "./wrapped";
+import { getAppToken, getValidatedAppToken, fetchProfiles, fetchStreams, fetchRecentVodThumbs, cacheProfiles, sendChatMessage, checkBotIsMod } from "./twitch";
 import { sendWebPush, isWebPushConfigured, type PushSubscriptionKeys } from "./webpush";
 import { verifyEventSubSignature, ensureStreamOnlineSubscription, deleteEventSubSubscription, clearEventSubMarker } from "./eventsub";
 
@@ -58,6 +60,9 @@ app.use(
     origin: (origin, c) => {
       const frontend = new URL(c.env.FRONTEND_URL);
       if (!origin) return frontend.origin;
+      // Dev (FRONTEND_URL is localhost): reflect any origin so the app also
+      // works when opened from another device on the LAN (phone testing).
+      if (frontend.hostname === "localhost") return origin;
       const url = new URL(origin);
       if (url.hostname === frontend.hostname || url.hostname.endsWith(`.${frontend.hostname}`)) return origin;
       return frontend.origin;
@@ -387,6 +392,153 @@ api.post("/push/unsubscribe", async (c) => {
   return c.json({ ok: true });
 });
 
+// ============ WRAPPED (Retrospectiva) ============
+
+const DAILY_WRAPPED_GENERATE_LIMIT = 5;
+
+// Local dev only (`DEV_MODE`, the same switch as the rooms' owner check): any
+// signed-in user may act as another room's owner.
+function devWrappedRoomOverride(env: Bindings, requested: string | undefined): string | null {
+  if (!requested || env.DEV_MODE !== "true") return null;
+  return requested.toLowerCase();
+}
+
+// POST /api/wrapped/:edition/generate — compute stats, run the LLM narrative,
+// cache in D1, return the payload. Owner-only (room = JWT login; in local
+// dev a `channel` body param may target another room, see devWrappedRoomOverride).
+api.post("/wrapped/:edition/generate", async (c) => {
+  const user = c.get("jwtPayload");
+  const editionId = c.req.param("edition");
+
+  const edition = getWrappedEdition(editionId);
+  if (!edition) return c.json({ error: "unknown_edition" }, 400);
+
+  // The whole retrospective (narrative + UI labels) renders in one language,
+  // picked by the streamer at generation time and baked into the payload.
+  const body = await c.req.json().catch(() => ({})) as { language?: string; channel?: string };
+  const language: WrappedLanguage = body.language === "en" ? "en" : "pt-BR";
+  const roomId = devWrappedRoomOverride(c.env, body.channel) ?? user.login.toLowerCase();
+
+  // Per-room daily generation limit (each run is a Gemini call)
+  const today = new Date().toISOString().slice(0, 10);
+  const rateLimitKey = `ratelimit:wrapped:${roomId}:${today}`;
+  const currentCount = parseInt((await c.env.CACHE.get(rateLimitKey)) || "0", 10);
+  if (currentCount >= DAILY_WRAPPED_GENERATE_LIMIT) {
+    return c.json({ error: "daily_limit_exceeded", limit: DAILY_WRAPPED_GENERATE_LIMIT }, 429);
+  }
+
+  const { stats, sampleMessages, requesterNames, buildTexts } = await computeWrappedStats(c.env.DB, roomId, edition);
+
+  if (stats.totalRequests < WRAPPED_MIN_REQUESTS) {
+    return c.json({ error: "not_enough_data", minRequests: WRAPPED_MIN_REQUESTS, totalRequests: stats.totalRequests }, 422);
+  }
+
+  const room = await c.env.DB.prepare(
+    "SELECT display_name, avatar_url, banner_url FROM rooms WHERE id = ?"
+  ).bind(roomId).first<{ display_name: string | null; avatar_url: string | null; banner_url: string | null }>();
+
+  const channelName = room?.display_name ?? user.display_name ?? roomId;
+
+  // Narrative + Twitch media (VOD thumbnails for slide texture) in parallel.
+  // The narrative is essential — if every model in the chain fails, the whole
+  // generation fails (nothing stored, daily limit not consumed) so the owner
+  // can simply retry, instead of permanently caching a generic recap.
+  // Validated token: a KV-cached app token invalidated before its TTL (e.g.
+  // secret rotation) would silently 401 every Helix call here — thumbs and
+  // avatars would bake into the cached payload as permanently empty.
+  const token = await getValidatedAppToken(c.env);
+  if (!token) log.warn(roomId, "[wrapped] no Twitch app token: generating without VOD thumbs/avatars");
+  let narrativeResult: Awaited<ReturnType<typeof generateWrappedNarrative>>;
+  let vodThumbs: string[];
+  try {
+    [narrativeResult, vodThumbs] = await Promise.all([
+      generateWrappedNarrative(roomId, channelName, stats, sampleMessages, requesterNames, c.env.GEMINI_API_KEY, language, buildTexts),
+      token ? fetchRecentVodThumbs(roomId, token, c.env.TWITCH_CLIENT_ID) : Promise.resolve([]),
+    ]);
+  } catch (e) {
+    if (e instanceof NarrativeError) return c.json({ error: "narrative_failed" }, 503);
+    throw e;
+  }
+  const { narrative, model: narrativeModel } = narrativeResult;
+
+  // Best-effort Twitch avatars for featured community members. Donor names are
+  // free text (donation platforms), so only names that look like real Twitch
+  // logins get resolved; missing entries simply have no avatar.
+  let userAvatars: Record<string, string> = {};
+  if (token) {
+    const featured = [
+      ...stats.topRequesters.map((r) => r.donor),
+      ...narrative.funniestNames.map((f) => f.name),
+      ...(stats.loyalFan ? [stats.loyalFan.donor] : []),
+      ...(stats.builds?.topRequester ? [stats.builds.topRequester.donor] : []),
+    ];
+    const logins = [...new Set(
+      featured.map((n) => n.trim().toLowerCase()).filter((n) => /^[a-z0-9_]{3,25}$/.test(n))
+    )].slice(0, 30);
+    try {
+      const profiles = await fetchProfiles(logins, token, c.env.TWITCH_CLIENT_ID);
+      userAvatars = Object.fromEntries(profiles.filter((p) => p.avatar_url).map((p) => [p.login, p.avatar_url]));
+    } catch {
+      // avatars are decoration — never fail generation over them
+    }
+  }
+
+  const payload: WrappedPayload = {
+    edition: edition.id,
+    editionLabel: wrappedEditionLabel(edition, language),
+    language,
+    channel: {
+      login: roomId,
+      displayName: channelName,
+      avatarUrl: room?.avatar_url ?? user.profile_image_url ?? null,
+      bannerUrl: room?.banner_url ?? null,
+    },
+    media: { vodThumbs },
+    userAvatars,
+    generatedAt: new Date().toISOString(),
+    stats,
+    narrative,
+  };
+
+  await c.env.DB.prepare(
+    `INSERT INTO wrapped (room_id, edition, payload, generated_at, model) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)
+     ON CONFLICT (room_id, edition) DO UPDATE SET payload = excluded.payload, generated_at = excluded.generated_at, model = excluded.model, feedback = NULL, feedback_at = NULL`
+  ).bind(roomId, edition.id, JSON.stringify(payload), narrativeModel).run();
+  log.info(roomId, `[wrapped] generated ${edition.id}`, { requests: stats.totalRequests, language, model: narrativeModel });
+
+  const putPromise = c.env.CACHE.put(rateLimitKey, String(currentCount + 1), { expirationTtl: 86400 });
+  try {
+    c.executionCtx.waitUntil(putPromise);
+  } catch {
+    await putPromise;
+  }
+
+  return c.json({ wrapped: payload });
+});
+
+// The streamer's thumbs up/down on their own retrospective. Owner-only, never in the public payload.
+api.get("/wrapped/:edition/feedback", async (c) => {
+  const roomId = devWrappedRoomOverride(c.env, c.req.query("channel")) ?? c.get("jwtPayload").login.toLowerCase();
+  const row = await c.env.DB.prepare("SELECT feedback FROM wrapped WHERE room_id = ? AND edition = ?")
+    .bind(roomId, c.req.param("edition")).first<{ feedback: WrappedFeedback | null }>();
+  if (!row) return c.json({ error: "not_generated" }, 404);
+  return c.json({ feedback: row.feedback });
+});
+
+api.put("/wrapped/:edition/feedback", async (c) => {
+  const body = await c.req.json().catch(() => null) as { vote?: unknown; channel?: string } | null;
+  const vote = body?.vote;
+  if (vote !== "up" && vote !== "down" && vote !== null) return c.json({ error: "invalid_vote" }, 400);
+  const roomId = devWrappedRoomOverride(c.env, body?.channel) ?? c.get("jwtPayload").login.toLowerCase();
+  const res = await c.env.DB.prepare(
+    `UPDATE wrapped SET feedback = ?1, feedback_at = CASE WHEN ?1 IS NULL THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
+     WHERE room_id = ?2 AND edition = ?3`
+  ).bind(vote, roomId, c.req.param("edition")).run();
+  if (!res.meta.changes) return c.json({ error: "not_generated" }, 404);
+  log.info(roomId, `[wrapped] feedback ${vote ?? "cleared"}`);
+  return c.json({ feedback: vote });
+});
+
 app.route("/api", api);
 
 // ============ WEB PUSH / TWITCH EVENTSUB ============
@@ -671,6 +823,20 @@ app.get("/rooms/search", async (c) => {
   ).bind(`%${escaped}%`, `%${escaped}%`, q).all<RoomRow>();
 
   return c.json({ rooms: results ?? [] });
+});
+
+// GET /rooms/:roomId/wrapped/:edition — public wrapped payload
+app.get("/rooms/:roomId/wrapped/:edition", async (c) => {
+  const roomId = c.req.param("roomId").toLowerCase();
+  const edition = c.req.param("edition");
+
+  const row = await c.env.DB.prepare(
+    "SELECT payload FROM wrapped WHERE room_id = ? AND edition = ?"
+  ).bind(roomId, edition).first<{ payload: string }>();
+
+  if (!row) return c.json({ error: "not_generated" }, 404);
+
+  return c.json({ wrapped: JSON.parse(row.payload) as WrappedPayload });
 });
 
 app.get("/rooms/:roomId", async (c) => {

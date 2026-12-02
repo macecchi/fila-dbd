@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { ChannelHeader } from './components/ChannelHeader';
+import { WrappedBanner } from './components/WrappedBanner';
 import { HeaderMenu } from './components/HeaderMenu';
 import { CharacterRequestList } from './components/CharacterRequestList';
 import { LandingPage } from './components/LandingPage';
@@ -28,6 +29,8 @@ const DebugDevTools = lazyWithReload(() => import('./components/DebugDevTools').
 const ImportRequestsDialog = lazyWithReload(() => import('./components/ImportRequestsDialog').then((m) => ({ default: m.ImportRequestsDialog })));
 const VODSelectionDialog = lazyWithReload(() => import('./components/VODSelectionDialog').then((m) => ({ default: m.VODSelectionDialog })));
 const RequestsReviewDialog = lazyWithReload(() => import('./components/RequestsReviewDialog').then((m) => ({ default: m.RequestsReviewDialog })));
+const WrappedPage = lazyWithReload(() => import('./components/wrapped/WrappedPage').then((m) => ({ default: m.WrappedPage })));
+const WrappedExportPage = lazyWithReload(() => import('./components/wrapped/WrappedExportPage').then((m) => ({ default: m.WrappedExportPage })));
 
 // True once `value` has ever been true. Defers mounting a lazy dialog until its
 // first open, then keeps it mounted so close/exit transitions still play.
@@ -41,6 +44,7 @@ import { useAuth, ChannelProvider, useChannel, useLastChannel } from './store';
 import { navigate, handleLinkClick, scrollToTop } from './utils/helpers';
 import { sortRequests, mergeRequests } from './utils/requests';
 import { useTranslation } from './i18n';
+import { relayTarget } from './services/oauthRelay';
 import type { Request } from './types';
 import type { SourcesStoreApi } from './store/channel';
 
@@ -62,6 +66,9 @@ const getChannelFromPath = () => {
   if (isAuthCallback()) return null;
   return getPathSegments()[0] || null;
 };
+
+const isWrappedPath = () => !isAuthCallback() && getPathSegments()[1] === 'wrapped';
+const isWrappedExportPath = () => isWrappedPath() && getPathSegments()[2] === 'export';
 
 const isDebugMode = () => window.location.hash === '#debug' || window.location.hash === '#debug=true';
 
@@ -351,6 +358,8 @@ function ChannelApp() {
             <HeaderMenu />
           </header>
 
+          <WrappedBanner channel={channel} isOwner={canEditQueue} />
+
           <ChannelHeader />
 
         <main className="grid">
@@ -494,6 +503,8 @@ function ChannelApp() {
 }
 
 export function App() {
+  const [wrapped, setWrapped] = useState<boolean>(isWrappedPath);
+  const [wrappedExport, setWrappedExport] = useState<boolean>(isWrappedExportPath);
   const [channel, setChannel] = useState<string | null>(() => {
     // Migrate hash routes to path routes
     if (window.location.hash.startsWith('#/')) {
@@ -518,6 +529,12 @@ export function App() {
   const [authPending, setAuthPending] = useState(isAuthCallback);
   useEffect(() => {
     if (!isAuthCallback()) return;
+    // A sign-in started on a Pages preview comes back here, to production: hand it over.
+    const preview = relayTarget(window.location);
+    if (preview) {
+      window.location.replace(preview);
+      return;
+    }
     useAuth.getState().handleCallback().then((success) => {
       setAuthPending(false);
       if (success) {
@@ -538,6 +555,8 @@ export function App() {
   useEffect(() => {
     const syncChannel = () => {
       const pathChannel = getChannelFromPath();
+      setWrapped(isWrappedPath());
+      setWrappedExport(isWrappedExportPath());
       if (pathChannel) {
         const ch = pathChannel.toLowerCase();
         setChannel(ch);
@@ -563,6 +582,8 @@ export function App() {
 
   if (authPending) return null;
   if (!channel) return <LandingPage />;
+  if (wrappedExport) return <Suspense fallback={null}><WrappedExportPage channel={channel} /></Suspense>;
+  if (wrapped) return <Suspense fallback={null}><WrappedPage channel={channel} /></Suspense>;
 
   return (
     <ChannelProvider channel={channel}>

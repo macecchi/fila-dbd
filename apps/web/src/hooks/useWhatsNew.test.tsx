@@ -3,6 +3,7 @@ import { render, screen, act, fireEvent, renderHook } from '@testing-library/rea
 import { Toaster, toast } from 'sonner';
 import { useWhatsNew, formatReleaseDate } from './useWhatsNew';
 import { changelog } from '../data/changelog';
+import en from '../i18n/locales/en';
 
 describe('formatReleaseDate', () => {
   beforeEach(() => { vi.useFakeTimers({ now: new Date(2026, 8, 30) }); });
@@ -53,7 +54,7 @@ describe('useWhatsNew', () => {
     const [latest] = changelog;
     const time = document.querySelector(`time[datetime="${latest.date}"]`);
     expect(time?.textContent).toBe(formatReleaseDate(latest.date, 'en'));
-    expect(screen.getByText('Performance improvements')).toBeTruthy();
+    expect(screen.getByText(en[latest.items[0]])).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Close toast'));
     expect(JSON.parse(localStorage.getItem('dbd-whats-new-dismissed')!)).toEqual(changelog.map(e => e.id));

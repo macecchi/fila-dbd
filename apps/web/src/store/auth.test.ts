@@ -92,3 +92,40 @@ describe('refresh', () => {
     expect(useAuth.getState().accessToken).toBeNull();
   });
 });
+
+describe('another tab', () => {
+  afterEach(() => {
+    localStorage.clear();
+    useAuth.getState().logout();
+  });
+
+  function storageEvent(newValue: string | null) {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'dbd-auth', newValue, storageArea: localStorage }));
+  }
+
+  it('picks up a sign-in made in another tab', async () => {
+    useAuth.getState().logout();
+    const value = JSON.stringify({
+      state: {
+        accessToken: tokenExpiringIn(3600),
+        refreshToken: tokenExpiringIn(90 * 24 * 60 * 60),
+        user: { id: '1', login: 'streamer', display_name: 'Streamer', profile_image_url: '' },
+        isAuthenticated: true,
+      },
+      version: 0,
+    });
+    localStorage.setItem('dbd-auth', value);
+    storageEvent(value);
+
+    await vi.waitFor(() => expect(useAuth.getState().isAuthenticated).toBe(true));
+    expect(useAuth.getState().user?.login).toBe('streamer');
+  });
+
+  it('signs out when another tab clears the session', () => {
+    signIn(tokenExpiringIn(3600));
+    localStorage.removeItem('dbd-auth');
+    storageEvent(null);
+
+    expect(useAuth.getState().isAuthenticated).toBe(false);
+  });
+});

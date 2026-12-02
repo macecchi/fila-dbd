@@ -1,0 +1,1505 @@
+/* Wrapped ("Retrospectiva") — full-screen story UI, loaded with the lazy WrappedPage chunk.
+
+   The look is the trial, not a dashboard: a black, grainy page lit from below in blood
+   red, worn condensed lettering, hard-cut frames instead of rounded cards, and one accent
+   colour. Three voices:
+     CARVED   Oswald 600–700, uppercase
+     LABEL    Oswald 500, tracked out, small — eyebrows, units, buttons
+     LORE     the app's sans, italic — the AI-written lines
+   Ranks I–V carry a rarity tint (red → purple → green → yellow → brown).
+
+   The marks are the app's emblem (tinted) and original SVG (reaching limbs, the dial). The page
+   sizes itself in `em` from .wrapped-stage's font-size, so one clamp() scales a slide
+   from a phone to a desktop monitor.
+
+   Motion: looping animations are transform/opacity only (the fog pan, the spinner);
+   everything else plays once when a slide enters. */
+
+@font-face {
+  font-family: 'Oswald';
+  font-style: normal;
+  font-weight: 200 700;
+  font-display: swap;
+  src: url('/fonts/oswald.woff2') format('woff2');
+}
+
+.wrapped-root {
+  --w-void: #060606;
+  --w-ash: #131211;
+  --w-bone: #dcd5c6;
+  --w-dim: #8d867a;
+  --w-faint: rgba(220, 213, 198, 0.16);
+  --w-blood: #c4161c;
+  --w-blood-deep: #5e0b10;
+  --w-steel: #8ea6b8;
+  --w-paper: #cbc2ae;
+  --w-ink: #1b1714;
+  /* Rarity ramp (rank 1 … rank 5) */
+  --rar-1: #d0252b;
+  --rar-2: #9a6bc7;
+  --rar-3: #5f9a5c;
+  --rar-4: #c2a13f;
+  --rar-5: #8a6a4c;
+  --w-carved: 'Oswald', 'Arial Narrow', 'DM Sans', sans-serif;
+  --w-cut: polygon(0.7em 0, 100% 0, 100% calc(100% - 0.7em), calc(100% - 0.7em) 100%, 0 100%, 0 0.7em);
+
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--w-void);
+  color: var(--w-bone);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Backdrop: fog, the red glow from below, grain --- */
+
+.wrapped-fog {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The fog photo, drained of colour and 120% wide, panning its excess left and right.
+   translateX % is relative to the layer's own width: -16.67% of 120% is all of it. */
+.wrapped-fog::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 120%;
+  background: url('/images/bg.webp') center / cover no-repeat;
+  filter: grayscale(1) contrast(1.25) brightness(0.8);
+  animation: wrapped-fog-pan 32s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+/* Static: the glow, the vignette and the grain are painted once. */
+.wrapped-fog::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 -.12'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.2'/%3E%3C/svg%3E"),
+    radial-gradient(90% 55% at 50% 112%, rgba(196, 22, 28, 0.5), rgba(94, 11, 16, 0.28) 45%, transparent 72%),
+    radial-gradient(130% 100% at 50% 45%, transparent 35%, rgba(0, 0, 0, 0.82) 100%),
+    linear-gradient(rgba(6, 6, 6, 0.86), rgba(6, 6, 6, 0.7));
+}
+
+@keyframes wrapped-fog-pan {
+  from { transform: translateX(0); }
+  to { transform: translateX(-16.67%); }
+}
+
+/* Limbs reaching in from the top corners: black on near-black, a thin red edge. */
+.wr-limbs {
+  position: absolute;
+  top: 0;
+  width: min(46vw, 30rem);
+  pointer-events: none;
+  fill: #030303;
+  stroke: rgba(196, 22, 28, 0.35);
+  stroke-width: 1;
+  stroke-linejoin: round;
+  opacity: 0.9;
+  animation: wr-limbs-in 1.6s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.wr-limbs--right { right: 0; transform-origin: 100% 0; }
+.wr-limbs--left { left: 0; transform: scaleX(-1); transform-origin: 50% 0; animation-name: wr-limbs-in-left; }
+
+@keyframes wr-limbs-in {
+  from { opacity: 0; transform: translate(12%, -14%) scale(0.86); }
+}
+
+@keyframes wr-limbs-in-left {
+  from { opacity: 0; transform: scaleX(-1) translate(12%, -14%) scale(0.86); }
+}
+
+/* --- Stage --- */
+
+.wrapped-stage {
+  position: relative;
+  /* Own stacking context: slides use z-index:-1 layers (banner, VOD backdrop). */
+  isolation: isolate;
+  height: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  /* Top band: close, progress, share. Bottom band: the tap hint. Content never enters either. */
+  padding: 3.6rem 1.5rem 2.6rem;
+  box-sizing: border-box;
+  /* Last resort only: useFitStage shrinks the type so a slide fits; scrolling means the window is absurdly small. */
+  overflow-y: auto;
+  scrollbar-width: none;
+  /* The one dial for the whole page: slides are sized in em; useFitStage lowers it when a slide is too tall. */
+  font-size: clamp(15px, min(0.7vw + 1.4vh, 2.4vh), 26px);
+}
+
+.wrapped-stage::-webkit-scrollbar { display: none; }
+
+/* Centred between the bands; useFitStage keeps it from being taller than the stage. */
+.wrapped-slide {
+  margin: auto 0;
+  padding: 0.5em 0 1.5em;
+  width: 100%;
+  max-width: 33em;
+  display: flex;
+  justify-content: center;
+}
+
+/* --- Progress: one notch per slide --- */
+
+.wrapped-progress {
+  position: fixed;
+  top: 1.15rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100% - 7rem), 30rem);
+  display: flex;
+  gap: 3px;
+  z-index: 2;
+}
+
+.wrapped-progress-seg {
+  flex: 1;
+  height: 3px;
+  background: var(--w-faint);
+  position: relative;
+  overflow: hidden;
+}
+
+.wrapped-progress-seg.past { background: rgba(220, 213, 198, 0.6); }
+
+.wrapped-progress-seg.active::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--w-blood);
+  transform-origin: left;
+  animation: wrapped-seg-fill 0.4s ease-out forwards;
+}
+
+@keyframes wrapped-seg-fill {
+  from { transform: scaleX(0); }
+}
+
+/* ============================================================
+   Poster base
+   ============================================================ */
+
+.wr-poster {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 1.15em;
+}
+
+/* Each block of a slide rises out of the dark, one after the other. */
+.wr-poster > * {
+  animation: wrapped-item-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.wr-poster > *:nth-child(2) { animation-delay: 0.1s; }
+.wr-poster > *:nth-child(3) { animation-delay: 0.22s; }
+.wr-poster > *:nth-child(4) { animation-delay: 0.36s; }
+.wr-poster > *:nth-child(5) { animation-delay: 0.5s; }
+.wr-poster > *:nth-child(6) { animation-delay: 0.64s; }
+.wr-poster > *:nth-child(7) { animation-delay: 0.78s; }
+
+@keyframes wrapped-item-in {
+  from { opacity: 0; transform: translateY(0.9em); }
+}
+
+/* LABEL */
+.wr-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  font-family: var(--w-carved);
+  font-size: 0.82em;
+  font-weight: 500;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wr-eyebrow::before {
+  content: '';
+  flex: none;
+  width: 0.55em;
+  height: 0.55em;
+  background: var(--w-blood);
+  transform: rotate(45deg);
+}
+
+/* LORE */
+.wr-lore {
+  font-style: italic;
+  font-size: 1.12em;
+  line-height: 1.5;
+  color: rgba(220, 213, 198, 0.82);
+  margin: 0;
+  max-width: 30em;
+  padding-left: 0.9em;
+  border-left: 2px solid var(--w-blood-deep);
+  text-wrap: pretty;
+}
+
+/* The app's emblem (marks.tsx): the header logo as a mask, painted in `color`; the box hugs the drawing. */
+.wr-logo {
+  display: block;
+  aspect-ratio: 230 / 174;
+  color: var(--w-blood);
+  background-color: currentColor;
+  -webkit-mask: url('/images/Dead-by-Daylight-Emblem.webp') center / 139% auto no-repeat;
+  mask: url('/images/Dead-by-Daylight-Emblem.webp') center / 139% auto no-repeat;
+}
+
+/* --- Numbers --- */
+
+.wr-pop-num {
+  display: inline-flex;
+  align-items: baseline;
+  position: relative;
+}
+
+/* The sizer reserves the final value's width (invisible); the live digits count up in an
+   overlay above it, so nothing around the number shifts while it runs. */
+.wr-pop-sizer { visibility: hidden; }
+
+.wr-pop-live {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: baseline;
+  white-space: pre;
+}
+
+.wrapped-digit {
+  display: inline-block;
+  animation: wrapped-digit-in 420ms cubic-bezier(0.34, 1.45, 0.64, 1) backwards;
+}
+
+@keyframes wrapped-digit-in {
+  from { opacity: 0; transform: translateY(0.14em); }
+}
+
+.wrapped-digit--tick { animation-duration: 220ms; }
+
+.wr-giant-number {
+  font-family: var(--w-carved);
+  font-size: 7.4em;
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+  color: var(--w-blood);
+  text-shadow: 0.03em 0.04em 0 var(--w-blood-deep), 0 0 0.6em rgba(196, 22, 28, 0.35);
+}
+
+/* --- Frame: a portrait behind a hard-cut window --- */
+
+.wr-frame {
+  position: relative;
+  flex: none;
+  clip-path: var(--w-cut);
+  background:
+    linear-gradient(transparent 55%, rgba(0, 0, 0, 0.75)),
+    linear-gradient(160deg, var(--frame-a, #3a0a0d), var(--frame-b, #100405) 70%);
+  overflow: hidden;
+}
+
+/* The frame's edge: clip-path cuts a border off, so it's an inset outline drawn inside. */
+.wr-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px rgba(220, 213, 198, 0.2), inset 0 0 2.5em rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
+.wr-frame-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 12%;
+  filter: contrast(1.08) saturate(0.85);
+}
+
+.wr-frame-logo {
+  position: absolute;
+  inset: 8% 6% auto auto;
+  width: 66%;
+  color: rgba(196, 22, 28, 0.42);
+}
+
+/* --- Ranks: the list under a winner, the top requesters, the top donors --- */
+
+.wr-ranks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.wr-rank {
+  --rar: var(--w-dim);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  padding: 0.5em 0.15em;
+  border-top: 1px solid rgba(220, 213, 198, 0.09);
+  animation: wrapped-item-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.wr-rank:nth-child(1) { animation-delay: 0.3s; }
+.wr-rank:nth-child(2) { animation-delay: 0.38s; }
+.wr-rank:nth-child(3) { animation-delay: 0.46s; }
+.wr-rank:nth-child(4) { animation-delay: 0.54s; }
+.wr-rank:nth-child(5) { animation-delay: 0.62s; }
+
+.wr-rar-1 { --rar: var(--rar-1); }
+.wr-rar-2 { --rar: var(--rar-2); }
+.wr-rar-3 { --rar: var(--rar-3); }
+.wr-rar-4 { --rar: var(--rar-4); }
+.wr-rar-5 { --rar: var(--rar-5); }
+
+/* The position sits in a small diamond, tinted by rarity. */
+.wr-rank-pos {
+  flex: none;
+  width: 1.5em;
+  height: 1.5em;
+  margin: 0 0.3em;
+  display: grid;
+  place-items: center;
+  transform: rotate(45deg);
+  border: 1px solid var(--rar);
+  background: color-mix(in srgb, var(--rar) 22%, #0a0a0a);
+}
+
+.wr-rank-pos b {
+  transform: rotate(-45deg);
+  font-family: var(--w-carved);
+  font-size: 0.72em;
+  font-weight: 600;
+  color: var(--w-bone);
+}
+
+.wr-rank-thumb {
+  flex: none;
+  width: 2.2em;
+  height: 2.2em;
+  object-fit: cover;
+  object-position: 50% 15%;
+  background: linear-gradient(160deg, #2a0b0d, #0c0606);
+  clip-path: polygon(0.3em 0, 100% 0, 100% calc(100% - 0.3em), calc(100% - 0.3em) 100%, 0 100%, 0 0.3em);
+  filter: saturate(0.8);
+}
+
+.wr-rank-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--w-carved);
+  font-size: 1.12em;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wr-rank-count {
+  flex: none;
+  font-family: var(--w-carved);
+  font-size: 0.95em;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+/* How far behind the leader: a thin stroke along the row's base, grown from the left. */
+.wr-rank-bar {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--rar), transparent);
+  transform-origin: left;
+  animation: wr-bar-grow 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.5s backwards;
+}
+
+@keyframes wr-bar-grow {
+  from { transform: scaleX(0); }
+}
+
+/* Usernames keep their own casing: they're names, not headings. */
+.wr-ranks--people .wr-rank-name {
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+
+.wr-ranks--people .wr-rank:first-child .wr-rank-name {
+  font-size: 1.7em;
+  font-weight: 600;
+  color: #fff;
+}
+
+.wr-ranks--people .wr-rank:first-child { padding-block: 0.7em; }
+
+/* ============================================================
+   Slides
+   ============================================================ */
+
+/* --- Intro --- */
+
+.wr-intro { gap: 1.3em; }
+
+.wr-intro-banner {
+  position: absolute;
+  z-index: -1;
+  inset: 0 -30%;
+  background-size: cover;
+  background-position: center;
+  opacity: 0.13;
+  filter: grayscale(1) contrast(1.3);
+  -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 20%, transparent 100%);
+}
+
+.wr-intro-logo {
+  position: absolute;
+  z-index: -1;
+  right: -4%;
+  top: 50%;
+  width: 64%;
+  translate: 0 -50%;
+  color: rgba(196, 22, 28, 0.26);
+}
+
+.wr-intro-head {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+}
+
+.wr-intro-avatar {
+  width: 3em;
+  height: 3em;
+  object-fit: cover;
+  clip-path: polygon(0.4em 0, 100% 0, 100% calc(100% - 0.4em), calc(100% - 0.4em) 100%, 0 100%, 0 0.4em);
+  filter: grayscale(0.35) contrast(1.1);
+}
+
+.wr-intro-title {
+  margin: 0;
+  font-size: 1em;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--w-carved);
+  text-transform: uppercase;
+  line-height: 0.92;
+}
+
+.wr-intro-title-name {
+  font-size: 3.5em;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--w-bone);
+}
+
+.wr-intro-title-no {
+  font-size: 7.6em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--w-blood);
+  text-shadow: 0.03em 0.04em 0 var(--w-blood-deep);
+}
+
+/* --- Totals --- */
+
+.wr-totals { gap: 0.9em; }
+
+.wr-totals-label {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.3em 1em;
+  margin-top: -0.4em;
+  font-family: var(--w-carved);
+  font-size: 1.5em;
+  font-weight: 500;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+}
+
+.wr-totals-period {
+  font-size: 0.5em;
+  letter-spacing: 0.26em;
+  color: var(--w-dim);
+}
+
+/* The score sheet: a label, a dotted run, the number. */
+.wr-tally {
+  width: 100%;
+  margin: 0.6em 0 0.3em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55em;
+}
+
+.wr-tally-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7em;
+}
+
+.wr-tally-row dt {
+  font-family: var(--w-carved);
+  font-size: 0.92em;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wr-tally-row::after {
+  content: '';
+  order: 1;
+  flex: 1;
+  border-bottom: 1px dashed rgba(220, 213, 198, 0.22);
+  translate: 0 -0.25em;
+}
+
+.wr-tally-row dd {
+  order: 2;
+  margin: 0;
+  font-family: var(--w-carved);
+  font-size: 1.5em;
+  font-weight: 600;
+}
+
+/* --- Most requested killer / survivor --- */
+
+.wr-champ { gap: 1em; }
+
+.wr-champ--killer { --frame-a: #4a0c10; --frame-b: #120405; --champ: var(--w-blood); }
+.wr-champ--survivor { --frame-a: #23323e; --frame-b: #080c10; --champ: var(--w-steel); }
+
+.wr-champ-hero {
+  display: flex;
+  align-items: flex-end;
+  gap: 1.1em;
+  width: 100%;
+}
+
+.wr-champ-frame {
+  width: 10.5em;
+  aspect-ratio: 4 / 5;
+}
+
+.wr-champ--survivor .wr-frame-logo { color: rgba(142, 166, 184, 0.3); }
+
+.wr-champ-titleblock {
+  min-width: 0;
+  flex: 1;
+  padding-bottom: 0.3em;
+}
+
+.wr-champ-name {
+  margin: 0;
+  font-family: var(--w-carved);
+  font-size: 3.1em;
+  font-weight: 700;
+  line-height: 0.98;
+  text-transform: uppercase;
+  overflow-wrap: break-word;
+}
+
+.wr-champ-count {
+  margin-top: 0.55em;
+  font-family: var(--w-carved);
+  font-size: 1.15em;
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--champ);
+}
+
+/* --- Killers vs survivors: the dial --- */
+
+.wr-ratio-body {
+  display: flex;
+  align-items: center;
+  gap: 1.6em;
+  width: 100%;
+}
+
+.wr-dial {
+  position: relative;
+  flex: none;
+  width: 13.5em;
+  aspect-ratio: 1;
+}
+
+.wr-dial svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.wr-dial circle { fill: none; }
+.wr-dial-track { stroke: rgba(220, 213, 198, 0.07); stroke-width: 12; }
+.wr-dial-survivor { stroke: var(--w-steel); stroke-width: 5; opacity: 0.75; }
+.wr-dial-killer { stroke: var(--w-blood); stroke-width: 12; }
+.wr-dial-tick { stroke: rgba(220, 213, 198, 0.45); stroke-width: 1; }
+
+/* One sweep from twelve o'clock to where the two sides meet, with a small overshoot. */
+.wr-dial-needle {
+  fill: var(--w-bone);
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+  transform: rotate(var(--wr-dial-turn));
+  animation: wr-dial-sweep 1.5s cubic-bezier(0.3, 1.25, 0.5, 1) 0.3s backwards;
+}
+
+@keyframes wr-dial-sweep {
+  from { transform: rotate(0deg); }
+}
+
+.wr-dial-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--w-carved);
+  text-transform: uppercase;
+}
+
+.wr-dial-pct {
+  font-size: 2.5em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.wr-dial-pct em,
+.wr-ratio-side dd em {
+  font-style: normal;
+  font-size: 0.5em;
+  margin-left: 0.08em;
+  color: var(--w-dim);
+}
+
+.wr-dial-label {
+  font-size: 0.72em;
+  letter-spacing: 0.28em;
+  color: var(--w-dim);
+}
+
+.wr-ratio-legend {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1em;
+  font-family: var(--w-carved);
+  text-transform: uppercase;
+}
+
+.wr-ratio-side {
+  padding-left: 0.8em;
+  border-left: 3px solid var(--side);
+}
+
+.wr-ratio-side--killer { --side: var(--w-blood); }
+.wr-ratio-side--survivor { --side: var(--w-steel); }
+
+.wr-ratio-side dt {
+  font-size: 0.8em;
+  letter-spacing: 0.26em;
+  color: var(--w-dim);
+}
+
+.wr-ratio-side dd {
+  margin: 0;
+  font-size: 2.4em;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--side);
+}
+
+.wr-ratio-n {
+  font-size: 0.8em;
+  letter-spacing: 0.14em;
+  color: var(--w-dim);
+}
+
+/* --- Peak month --- */
+
+.wr-vod-backdrop {
+  position: absolute;
+  z-index: -1;
+  inset: 0 -25%;
+  background-size: cover;
+  background-position: center;
+  opacity: 0.12;
+  filter: grayscale(1) contrast(1.3);
+  -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 20%, transparent 100%);
+}
+
+.wr-timeline-month {
+  font-family: var(--w-carved);
+  font-size: 5.2em;
+  font-weight: 700;
+  line-height: 0.95;
+  text-transform: uppercase;
+  color: var(--w-bone);
+}
+
+.wr-timeline-count {
+  display: flex;
+  align-items: baseline;
+  gap: 1em;
+  margin-top: 0.5em;
+  font-family: var(--w-carved);
+  font-size: 1.15em;
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--w-blood);
+}
+
+.wr-timeline-year { color: var(--w-dim); }
+
+/* One column per month; the record month is the red one. */
+.wr-months {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.3em;
+  width: 100%;
+  height: 7em;
+}
+
+.wr-month {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  gap: 0.4em;
+}
+
+.wr-month i {
+  display: block;
+  background: linear-gradient(rgba(220, 213, 198, 0.42), rgba(220, 213, 198, 0.12));
+  transform-origin: bottom;
+  animation: wr-month-grow 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.wr-month.is-peak i {
+  background: linear-gradient(var(--w-blood), var(--w-blood-deep));
+  box-shadow: 0 0 1.2em rgba(196, 22, 28, 0.45);
+}
+
+@keyframes wr-month-grow {
+  from { transform: scaleY(0); }
+}
+
+.wr-month span {
+  font-family: var(--w-carved);
+  font-size: 0.62em;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wr-month.is-peak span { color: var(--w-bone); }
+
+/* The record day: one ledger line under the chart. Flat and square to the page. */
+.wr-record {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  column-gap: 1em;
+  row-gap: 0.15em;
+  width: 100%;
+  padding: 0.7em 0 0.75em;
+  border-block: 1px solid var(--w-faint);
+  font-family: var(--w-carved);
+  text-transform: uppercase;
+}
+
+.wr-record-label {
+  grid-column: 1;
+  font-size: 0.72em;
+  letter-spacing: 0.26em;
+  color: var(--w-dim);
+}
+
+.wr-record-date {
+  grid-column: 1;
+  font-size: 1.25em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--w-bone);
+}
+
+.wr-record-count {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-size: 1.05em;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--w-blood);
+}
+
+/* --- Sources: where requests come from --- */
+
+.wr-sources-top { display: flex; flex-direction: column; gap: 0.2em; }
+
+.wr-sources-name {
+  font-family: var(--w-carved);
+  font-size: 3.6em;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.wr-sources-share {
+  font-family: var(--w-carved);
+  font-size: 1.15em;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--w-blood);
+}
+
+.wr-sources-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  border-top: 1px solid var(--w-faint);
+}
+
+.wr-source {
+  display: grid;
+  grid-template-columns: 1fr auto 3.2em;
+  align-items: baseline;
+  column-gap: 1em;
+  row-gap: 0.45em;
+  padding: 0.7em 0 0.75em;
+  border-bottom: 1px solid var(--w-faint);
+  font-family: var(--w-carved);
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wr-source-name {
+  font-size: 1.15em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--w-bone);
+}
+
+.wr-source-count {
+  font-size: 0.78em;
+  letter-spacing: 0.16em;
+}
+
+.wr-source-pct {
+  font-size: 1.15em;
+  font-weight: 600;
+  text-align: right;
+  color: var(--w-bone);
+}
+
+.wr-source.is-top .wr-source-pct { color: var(--w-blood); }
+
+.wr-source-track {
+  grid-column: 1 / -1;
+  height: 3px;
+  background: rgba(220, 213, 198, 0.07);
+}
+
+.wr-source-track i {
+  display: block;
+  height: 100%;
+  background: var(--w-dim);
+  transform-origin: left;
+  animation: wr-bar-grow 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.wr-source.is-top .wr-source-track i { background: var(--w-blood); }
+
+/* --- Builds: what chat asks the streamer to play --- */
+
+.wr-builds { gap: 1em; }
+
+.wr-build-themes { width: 100%; display: flex; flex-direction: column; gap: 0.4em; }
+
+.wr-build-themes-label {
+  font-family: var(--w-carved);
+  font-size: 0.78em;
+  font-weight: 500;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wr-build-themes ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--w-faint);
+}
+
+.wr-build-themes li {
+  padding: 0.5em 0;
+  border-bottom: 1px solid var(--w-faint);
+  font-family: var(--w-carved);
+  font-size: 1.1em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--w-bone);
+}
+
+/* --- Funniest usernames: entries in a ledger --- */
+
+.wr-notes-stack {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border-top: 1px solid var(--w-faint);
+}
+
+.wr-note {
+  padding: 0.9em 0 0.95em;
+  border-bottom: 1px solid var(--w-faint);
+  animation: wr-note-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes wr-note-in {
+  from { opacity: 0; transform: translateY(0.6em); }
+}
+
+.wr-note-who {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-family: var(--w-carved);
+  font-size: 1.35em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--w-bone);
+  overflow-wrap: anywhere;
+}
+
+.wr-note-avatar {
+  width: 1.3em;
+  height: 1.3em;
+  object-fit: cover;
+  filter: grayscale(0.6);
+}
+
+.wr-note-text {
+  margin: 0.25em 0 0;
+  font-style: italic;
+  font-size: 1.02em;
+  line-height: 1.4;
+  color: var(--w-dim);
+}
+
+/* --- Highlights --- */
+
+.wr-highlight { gap: 1em; }
+
+.wr-highlight-frame {
+  --frame-a: #4a0c10;
+  --frame-b: #120405;
+  width: 8em;
+  aspect-ratio: 4 / 5;
+}
+
+.wr-highlight-logo { width: 4.6em; }
+
+.wr-highlight-title {
+  margin: 0;
+  font-family: var(--w-carved);
+  font-size: 2.7em;
+  font-weight: 700;
+  line-height: 1.02;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.wr-highlight-text { font-size: 1.22em; }
+
+/* --- Persona / finale --- */
+
+.wr-persona-title,
+.wr-finale-title {
+  margin: 0;
+  font-family: var(--w-carved);
+  font-size: 4em;
+  font-weight: 700;
+  line-height: 0.98;
+  text-transform: uppercase;
+  text-wrap: balance;
+  color: var(--w-bone);
+}
+
+.wr-persona-title {
+  padding-bottom: 0.22em;
+  border-bottom: 0.07em solid var(--w-blood);
+}
+
+.wr-persona-text { font-size: 1.22em; }
+
+.wr-finale {
+  align-items: center;
+  text-align: center;
+  gap: 0.8em;
+}
+
+.wr-emblem {
+  width: 4.2em;
+  filter: drop-shadow(0 0 1em rgba(196, 22, 28, 0.5));
+}
+
+.wr-finale .wr-eyebrow::before { display: none; }
+.wr-finale-title { font-size: 3.2em; }
+
+.wr-finale-text {
+  border-left: none;
+  padding-left: 0;
+  max-width: 24em;
+}
+
+.wrapped-finale-actions {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9em;
+  margin-top: 0.6em;
+}
+
+/* The streamer's thumbs up/down, under the finale: two square buttons, the chosen one in blood. */
+.wr-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9em;
+  margin-top: 0.2em;
+  padding-top: 0.9em;
+  font-size: 0.85em;
+  border-top: 1px solid var(--w-faint);
+}
+
+.wr-feedback-label {
+  font-family: var(--w-carved);
+  font-size: 0.78em;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wr-feedback-votes { display: flex; gap: 0.5em; }
+
+.wr-feedback-vote {
+  display: grid;
+  place-items: center;
+  width: 2.6em;
+  height: 2.6em;
+  padding: 0;
+  background: none;
+  border: 1px solid rgba(220, 213, 198, 0.35);
+  border-radius: 0;
+  color: var(--w-bone);
+  font-size: 1em;
+  cursor: pointer;
+}
+
+.wr-feedback-vote svg { width: 1.25em; height: 1.25em; }
+.wr-feedback-vote:hover { border-color: var(--w-bone); }
+.wr-feedback-vote:focus-visible { outline: 2px solid var(--w-bone); outline-offset: 2px; }
+.wr-feedback-vote:disabled { opacity: 0.4; cursor: default; }
+.wr-feedback-vote[aria-pressed="true"] { background: var(--w-blood); border-color: var(--w-blood); }
+
+.wrapped-branding {
+  margin-top: 0.3em;
+  font-family: var(--w-carved);
+  font-size: 0.8em;
+  letter-spacing: 0.5em;
+  text-transform: uppercase;
+  color: rgba(220, 213, 198, 0.35);
+}
+
+/* ============================================================
+   Chrome: buttons, navigation, share, status screens
+   ============================================================ */
+
+/* The one call to action: a blood-red slab with two corners cut. */
+.wrapped-share-btn {
+  padding: 0.75em 1.9em;
+  border: none;
+  background: var(--w-blood);
+  color: #fff;
+  font-family: var(--w-carved);
+  font-size: 1.05em;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  clip-path: polygon(0.6em 0, 100% 0, 100% calc(100% - 0.6em), calc(100% - 0.6em) 100%, 0 100%, 0 0.6em);
+}
+
+.wrapped-share-btn:hover { background: #e01f26; }
+.wrapped-share-btn:active { translate: 0 1px; }
+.wrapped-share-btn:focus-visible,
+.wrapped-nav:focus-visible,
+.wrapped-close:focus-visible,
+.wrapped-share-float:focus-visible { outline: 2px solid var(--w-bone); outline-offset: 2px; }
+
+.wrapped-back-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: var(--w-carved);
+  font-size: 0.82em;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+  text-decoration: underline;
+  text-decoration-color: rgba(220, 213, 198, 0.25);
+  text-underline-offset: 0.35em;
+  cursor: pointer;
+}
+
+.wrapped-back-link:hover { color: var(--w-bone); }
+
+.wrapped-close,
+.wrapped-nav,
+.wrapped-share-float {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(220, 213, 198, 0.18);
+  color: var(--w-dim);
+  cursor: pointer;
+}
+
+.wrapped-close:hover,
+.wrapped-nav:hover:not(:disabled),
+.wrapped-share-float:hover {
+  color: var(--w-bone);
+  border-color: rgba(220, 213, 198, 0.5);
+}
+
+.wrapped-close {
+  position: fixed;
+  top: 0.6rem;
+  left: 0.75rem;
+  z-index: 3;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.wrapped-nav {
+  position: fixed;
+  top: 50%;
+  z-index: 2;
+  width: 2.75rem;
+  height: 2.75rem;
+  translate: 0 -50%;
+}
+
+.wrapped-nav.prev { left: max(1rem, calc(50% - 31rem)); }
+.wrapped-nav.next { right: max(1rem, calc(50% - 31rem)); }
+.wrapped-nav:disabled { opacity: 0.25; cursor: default; }
+
+.wrapped-hint {
+  position: fixed;
+  bottom: 1.1rem;
+  left: 50%;
+  translate: -50% 0;
+  font-family: var(--w-carved);
+  font-size: 0.68rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: rgba(220, 213, 198, 0.32);
+  pointer-events: none;
+}
+
+.wr-share-root {
+  position: fixed;
+  top: 0.6rem;
+  right: 0.75rem;
+  z-index: 3;
+}
+
+.wrapped-share-float {
+  gap: 0.5rem;
+  height: 2.25rem;
+  padding: 0 0.8rem;
+  font-family: var(--w-carved);
+  font-size: 0.78rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.wr-share-menu {
+  position: absolute;
+  z-index: 4;
+  min-width: 15rem;
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  background: #0b0a0a;
+  border: 1px solid rgba(220, 213, 198, 0.22);
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.8);
+  text-align: left;
+  cursor: default;
+}
+
+.wr-share-menu--float { top: calc(100% + 0.4rem); right: 0; }
+.wr-share-menu--finale { bottom: calc(100% + 0.5rem); left: 50%; translate: -50% 0; }
+
+.wr-share-menu-item {
+  padding: 0.65rem 0.8rem;
+  background: none;
+  border: none;
+  border-left: 2px solid transparent;
+  color: var(--w-bone);
+  font-family: var(--w-carved);
+  font-size: 0.85rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wr-share-menu-item:hover {
+  background: rgba(196, 22, 28, 0.14);
+  border-left-color: var(--w-blood);
+}
+
+.wr-share-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.3rem;
+  padding: 0.8rem;
+  border-top: 1px solid rgba(220, 213, 198, 0.12);
+}
+
+.wr-share-qr-title,
+.wr-share-qr-hint {
+  font-family: var(--w-carved);
+  font-size: 0.74rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wr-share-qr-title { color: var(--w-bone); }
+
+.wr-share-qr-code {
+  width: 9.5rem;
+  height: 9.5rem;
+  padding: 0.4rem;
+  background: var(--w-paper);
+}
+
+.wr-share-qr-code svg { display: block; width: 100%; height: 100%; }
+
+/* --- Status screens (loading, generate, errors) --- */
+
+.wrapped-status {
+  margin: auto;
+  max-width: 26em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 1.1em;
+  cursor: default;
+  animation: wrapped-item-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.wrapped-status h2 {
+  margin: 0;
+  font-family: var(--w-carved);
+  font-size: 2.3em;
+  font-weight: 700;
+  line-height: 1.05;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.wrapped-caption {
+  margin: 0;
+  font-style: italic;
+  font-size: 1.08em;
+  line-height: 1.5;
+  color: rgba(220, 213, 198, 0.75);
+}
+
+/* A dial with a red arc going round: the only spinner. */
+.wrapped-spinner {
+  width: 3.4em;
+  height: 3.4em;
+  border-radius: 50%;
+  border: 3px solid var(--w-faint);
+  border-top-color: var(--w-blood);
+  animation: wrapped-spin 0.9s linear infinite;
+}
+
+@keyframes wrapped-spin {
+  to { transform: rotate(360deg); }
+}
+
+.wrapped-pulse {
+  margin: 0;
+  font-family: var(--w-carved);
+  font-size: 0.95em;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+  animation: wrapped-pulse 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes wrapped-pulse {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
+
+.wrapped-lang-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55em;
+}
+
+.wrapped-lang-label {
+  font-family: var(--w-carved);
+  font-size: 0.76em;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wrapped-lang-options {
+  display: flex;
+  border: 1px solid rgba(220, 213, 198, 0.25);
+}
+
+.wrapped-lang-options button {
+  padding: 0.5em 1.2em;
+  background: none;
+  border: none;
+  color: var(--w-dim);
+  font-family: var(--w-carved);
+  font-size: 0.9em;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.wrapped-lang-options button.active {
+  background: var(--w-bone);
+  color: var(--w-ink);
+}
+
+/* ============================================================
+   Wide screens: the winner's portrait gets room
+   ============================================================ */
+
+@media (min-width: 900px) {
+  .wrapped-slide { max-width: 36em; }
+  .wr-champ-frame { width: 13em; }
+  .wr-champ-name { font-size: 3.8em; }
+  .wr-dial { width: 15em; }
+}
+
+/* ============================================================
+   Phones
+   ============================================================ */
+
+@media (max-width: 520px) {
+  .wrapped-stage { padding-inline: 1.25rem; }
+  .wrapped-nav { display: none; }
+  .wrapped-share-float span { display: none; }
+  .wrapped-share-float { width: 2.25rem; padding: 0; }
+  .wr-limbs { width: 62vw; opacity: 0.75; }
+
+  .wr-giant-number { font-size: 6.2em; }
+  .wr-intro-title-name { font-size: 3em; }
+  .wr-intro-title-no { font-size: 7em; }
+  .wr-champ-frame { width: 8.6em; }
+  .wr-champ-name { font-size: 2.5em; }
+  .wr-timeline-month { font-size: 4.2em; }
+  .wr-persona-title { font-size: 3.2em; }
+  .wr-finale-title { font-size: 2.7em; }
+  .wr-highlight-title { font-size: 2.4em; }
+  .wr-ranks--people .wr-rank:first-child .wr-rank-name { font-size: 1.4em; }
+
+  .wr-ratio-body {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.3em;
+  }
+
+  .wr-dial { align-self: center; width: 14em; }
+
+  .wr-ratio-legend {
+    flex-direction: row;
+    width: 100%;
+    gap: 1em;
+  }
+
+  .wr-ratio-side { flex: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wrapped-root *,
+  .wrapped-root *::before,
+  .wrapped-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* A short window (a laptop, a landscape phone): the finale drops its emblem so its text
+   doesn't have to shrink as much to fit. */
+@media (max-height: 780px) {
+  .wr-finale .wr-emblem { display: none; }
+}

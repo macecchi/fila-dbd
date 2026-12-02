@@ -9,6 +9,7 @@
 // in before_send, whatever produced it (our events, pageviews, exceptions). Session
 // replay, autocapture, heatmaps and console capture stay off (see initAnalytics).
 import type { PostHog, CaptureResult } from 'posthog-js';
+import { PRODUCTION_HOST } from './oauthRelay';
 
 export type Properties = Record<string, unknown>;
 
@@ -21,7 +22,6 @@ const allowLocal = () => import.meta.env.VITE_POSTHOG_ALLOW_LOCAL === 'true';
 
 // The project is shared with other apps: every event carries this.
 export const APP_NAME = 'fila-dbd';
-const PRODUCTION_HOST = 'filadbd.pages.dev';
 
 const MAX_QUEUE = 200;
 

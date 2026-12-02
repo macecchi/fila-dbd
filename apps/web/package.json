@@ -2,7 +2,7 @@
   "name": "@filadbd/web",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
@@ -30,6 +30,7 @@
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "sonner": "^2.0.8",
+    "uqr": "^0.1.3",
     "zustand": "^5.0.10"
   }
 }

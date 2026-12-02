@@ -19,6 +19,11 @@ if (process.env.CF_PAGES) {
 
 export default defineConfig({
   base: '/',
+  server: {
+    // Allow phone testing through `tailscale serve` (https://<machine>.<tailnet>.ts.net),
+    // which proxies with the ts.net Host header. Dev-only; ignored by the prod build.
+    allowedHosts: ['.ts.net']
+  },
   define: {
     __APP_VERSION__: JSON.stringify(commitHash)
   },
@@ -38,7 +43,9 @@ export default defineConfig({
         // The PostHog SDK (~100 kB gz) is loaded lazily and is best-effort: precaching it
         // would make every visitor download it on each SW install for no offline benefit.
         // A tab on an old version whose chunk is gone after a deploy just loses analytics.
-        globIgnores: ['**/posthog-*.js'],
+        // Nor the 512px portraits (~7 MB): only the lazy Wrapped page shows them, a couple
+        // at a time, so they are fetched when a slide needs one.
+        globIgnores: ['**/posthog-*.js', '**/portraits/lg/**'],
       }
     })
   ],
