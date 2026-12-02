@@ -186,7 +186,7 @@ Return ONLY JSON:
 - personaTitle: a "personality" title for the community/streamer based on the data (e.g. "The Huntress Nation", "Temple of Killer Terror"). Creative and specific to this channel.
 - personaText: 1 sentence explaining the title.
 - intro: 1 opening sentence for the wrapped, building anticipation.
-- captions: a short, witty caption for each slide — totals (total requests), topKiller, topSurvivor, ratio (killer vs survivor split), requesters (who requested most), timeline (record month/day). Never mention money or donation amounts.
+- captions: a short, witty caption for each slide — totals (total requests), topKiller, topSurvivor, ratio (killer vs survivor split), requesters (who requested most), sources (which request source brings the most: donation, resub, the subscribers' chat command, or added by hand), timeline (record month/day). Never mention money or donation amounts.
 - funniestNames: 2 to 4 genuinely funny/creative usernames picked EXACTLY as they appear in <usernames> (puns, references, absurdities). For each, a short good-humored comment celebrating the name (never mocking the person). If no name is truly funny, return an empty array — don't force it.
 - highlights: 2 to 3 highlights that only make sense FOR THIS CHANNEL — pick what's unusual in the data (a fan obsessed with one character, an explosive day, one request source dominating, a memorable real message from above, etc). Each with title and text; when the highlight is about a specific character, also include character with their exact OFFICIAL name (the first name from the stats list, e.g. "Hag") — omit character when there isn't one. No emojis in any text.
 - superlative: a final yearbook-style superlative "award" (title + text), specific to this channel.`;
@@ -213,7 +213,7 @@ Retorne APENAS JSON:
 - personaTitle: um título de "personalidade" para a comunidade/streamer baseado nos dados (ex: "A Nação da Huntress", "Templo do Terror dos Killers"). Criativo e específico deste canal.
 - personaText: 1 frase explicando o título.
 - intro: 1 frase de abertura da retrospectiva, criando expectativa.
-- captions: legenda curta e espirituosa para cada slide — totals (total de pedidos), topKiller, topSurvivor, ratio (proporção killer vs survivor), requesters (quem mais pediu), timeline (mês/dia recorde). Nunca fale de dinheiro nem de valores de donate.
+- captions: legenda curta e espirituosa para cada slide — totals (total de pedidos), topKiller, topSurvivor, ratio (proporção killer vs survivor), requesters (quem mais pediu), sources (de qual fonte vem a maioria dos pedidos: donate, resub, comando de inscritos no chat ou adicionados à mão), timeline (mês/dia recorde). Nunca fale de dinheiro nem de valores de donate.
 - funniestNames: 2 a 4 nomes de usuário genuinamente engraçados/criativos escolhidos EXATAMENTE como aparecem em <nomes_de_usuarios> (trocadilhos, referências, absurdos). Para cada um, um comment curto e bem-humorado celebrando o nome (nunca zombando da pessoa). Se nenhum nome for realmente engraçado, retorne array vazio — não force.
 - highlights: 2 a 3 destaques que só fazem sentido PARA ESTE CANAL — escolha o que os dados têm de incomum (um fã obcecado por um personagem, um dia explosivo, domínio de uma fonte de pedidos, uma mensagem marcante das reais acima, etc). Cada um com title e text; quando o destaque for sobre um personagem específico, inclua também character com o nome OFICIAL exato dele (o primeiro nome da lista de estatísticas, ex: "Hag") — omita character quando não houver um. Não use emojis em nenhum texto.
 - superlative: um "prêmio" final no estilo superlativo de anuário (title + text), específico deste canal.`;
@@ -255,6 +255,7 @@ async function narrativeAttempt(
                   topSurvivor: { type: 'string' },
                   ratio: { type: 'string' },
                   requesters: { type: 'string' },
+                  sources: { type: 'string' },
                   timeline: { type: 'string' },
                 },
               },

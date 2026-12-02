@@ -876,6 +876,86 @@
   color: var(--w-blood);
 }
 
+/* --- Sources: where requests come from --- */
+
+.wr-sources-top { display: flex; flex-direction: column; gap: 0.2em; }
+
+.wr-sources-name {
+  font-family: var(--w-carved);
+  font-size: 3.6em;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.wr-sources-share {
+  font-family: var(--w-carved);
+  font-size: 1.15em;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--w-blood);
+}
+
+.wr-sources-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  border-top: 1px solid var(--w-faint);
+}
+
+.wr-source {
+  display: grid;
+  grid-template-columns: 1fr auto 3.2em;
+  align-items: baseline;
+  column-gap: 1em;
+  row-gap: 0.45em;
+  padding: 0.7em 0 0.75em;
+  border-bottom: 1px solid var(--w-faint);
+  font-family: var(--w-carved);
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wr-source-name {
+  font-size: 1.15em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--w-bone);
+}
+
+.wr-source-count {
+  font-size: 0.78em;
+  letter-spacing: 0.16em;
+}
+
+.wr-source-pct {
+  font-size: 1.15em;
+  font-weight: 600;
+  text-align: right;
+  color: var(--w-bone);
+}
+
+.wr-source.is-top .wr-source-pct { color: var(--w-blood); }
+
+.wr-source-track {
+  grid-column: 1 / -1;
+  height: 3px;
+  background: rgba(220, 213, 198, 0.07);
+}
+
+.wr-source-track i {
+  display: block;
+  height: 100%;
+  background: var(--w-dim);
+  transform-origin: left;
+  animation: wr-bar-grow 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.wr-source.is-top .wr-source-track i { background: var(--w-blood); }
+
 /* --- Funniest usernames: entries in a ledger --- */
 
 .wr-notes-stack {
@@ -972,12 +1052,12 @@
 .wr-finale {
   align-items: center;
   text-align: center;
-  gap: 1em;
+  gap: 0.8em;
 }
 
 .wr-emblem {
-  width: 4.6em;
-  height: 4.6em;
+  width: 3.4em;
+  height: 3.4em;
   filter: drop-shadow(0 0 1em rgba(196, 22, 28, 0.5));
 }
 
@@ -999,8 +1079,74 @@
   margin-top: 0.6em;
 }
 
+/* Feedback, under the finale: one field and one button, square to the page. */
+.wr-feedback {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55em;
+  width: 100%;
+  max-width: 28em;
+  margin-top: 0.2em;
+  padding-top: 0.9em;
+  font-size: 0.85em;
+  border-top: 1px solid var(--w-faint);
+  text-align: left;
+}
+
+.wr-feedback-label {
+  font-family: var(--w-carved);
+  font-size: 0.78em;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wr-feedback-text {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.6em 0.7em;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(220, 213, 198, 0.18);
+  border-radius: 0;
+  color: var(--w-bone);
+  font-family: var(--w-lore);
+  /* 16px at least, or iOS zooms the page on focus. */
+  font-size: max(16px, 0.95em);
+  line-height: 1.35;
+  resize: none;
+}
+
+.wr-feedback-text::placeholder { color: rgba(220, 213, 198, 0.35); font-style: italic; }
+.wr-feedback-text:focus-visible { outline: none; border-color: var(--w-bone); }
+
+.wr-feedback-send {
+  align-self: flex-start;
+  padding: 0.55em 1em;
+  background: none;
+  border: 1px solid rgba(220, 213, 198, 0.35);
+  color: var(--w-bone);
+  font-family: var(--w-carved);
+  font-size: 0.82em;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.wr-feedback-send:hover { border-color: var(--w-bone); }
+.wr-feedback-send:focus-visible { outline: 2px solid var(--w-bone); outline-offset: 2px; }
+
+.wr-feedback-hint {
+  margin: 0;
+  font-family: var(--w-lore);
+  font-style: italic;
+  font-size: 0.82em;
+  color: var(--w-dim);
+}
+
 .wrapped-branding {
-  margin-top: 0.8em;
+  margin-top: 0.3em;
   font-family: var(--w-carved);
   font-size: 0.8em;
   letter-spacing: 0.5em;
@@ -1347,4 +1493,10 @@
     animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+/* A short window (a laptop, a landscape phone): the finale drops its emblem so the
+   feedback field still fits without scrolling. */
+@media (max-height: 780px) {
+  .wr-finale .wr-emblem { display: none; }
 }

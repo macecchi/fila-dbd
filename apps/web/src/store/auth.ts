@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { API_URL } from '../config';
+import { oauthRedirectUri, oauthState } from '../services/oauthRelay';
 
 const TWITCH_CLIENT_ID = import.meta.env.VITE_TWITCH_CLIENT_ID || '';
 
@@ -98,8 +99,8 @@ export const useAuth = create<AuthState>()(
       isAuthenticated: false,
 
       login: () => {
-        const redirectUri = `${window.location.origin}/auth/callback`;
-        const state = crypto.randomUUID();
+        const redirectUri = oauthRedirectUri(window.location);
+        const state = oauthState(crypto.randomUUID(), window.location.hostname);
         sessionStorage.setItem('oauth_state', state);
         const params = new URLSearchParams({
           client_id: TWITCH_CLIENT_ID,
@@ -142,7 +143,7 @@ export const useAuth = create<AuthState>()(
         }
 
         try {
-          const redirectUri = `${window.location.origin}/auth/callback`;
+          const redirectUri = oauthRedirectUri(window.location);
           const res = await fetch(`${API_URL}/auth/token`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

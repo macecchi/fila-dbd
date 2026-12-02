@@ -7,10 +7,51 @@ import { navigate } from '../../utils/helpers';
 import { getCharacterPortrait, getCharacterPortraitLarge, tryLocalMatch } from '../../data/characters';
 import { CURRENT_WRAPPED_EDITION, getWrappedEdition, type WrappedPayload, type WrappedLanguage } from '@filadbd/shared';
 import { fetchPublicWrapped, generateWrapped, WrappedError } from '../../services/wrapped';
+import { track } from '../../services/analytics';
 import { ClawMarks, ReachingLimbs, RoughFilter, SplitDial } from './marks';
 import '../../styles/wrapped.css';
 
 const base = import.meta.env.BASE_URL;
+const DISCORD_URL = 'https://discord.gg/hXsAgk5KnX';
+
+// Feedback at the end of the recap. Discord can't be opened with a message already
+// written, so what was typed is copied and Discord opens next to it: the hint says to paste.
+function FeedbackBox({ wt, channel }: { wt: (key: any) => string; channel: string }) {
+  const [text, setText] = useState('');
+  const [sent, setSent] = useState(false);
+  const send = async () => {
+    const message = text.trim();
+    // Opened first, inside the click: a window opened after an await is a blocked popup.
+    window.open(DISCORD_URL, '_blank', 'noopener');
+    let copied = false;
+    if (message) {
+      try {
+        await navigator.clipboard.writeText(message);
+        copied = true;
+      } catch {
+        // No clipboard (permissions, insecure context): the text stays in the field to copy by hand.
+      }
+    }
+    setSent(copied);
+    track('fila_wrapped_feedback', { channel: channel.toLowerCase(), has_text: !!message, text_length: message.length, copied });
+  };
+  return (
+    <div className="wr-feedback" onClick={(e) => e.stopPropagation()}>
+      <label className="wr-feedback-label" htmlFor="wr-feedback-text">{wt('wrapped.feedbackTitle')}</label>
+      <textarea
+        id="wr-feedback-text"
+        className="wr-feedback-text"
+        rows={2}
+        maxLength={1000}
+        value={text}
+        placeholder={wt('wrapped.feedbackPlaceholder')}
+        onChange={(e) => { setText(e.target.value); setSent(false); }}
+      />
+      <button className="wr-feedback-send" onClick={send}>{wt('wrapped.feedbackSend')}</button>
+      <p className="wr-feedback-hint" aria-live="polite">{sent ? wt('wrapped.feedbackCopied') : wt('wrapped.feedbackHint')}</p>
+    </div>
+  );
+}
 
 // Desktop/laptop pointers can't tap-navigate to the phone-only export flow —
 // they get a QR to scan with their phone instead. Touch devices (the phone
@@ -515,6 +556,43 @@ export function WrappedPage({ channel }: { channel: string }) {
       });
     }
 
+    // Where requests come from, for a channel that really uses more than one source:
+    // counted from the requests themselves, never from what is switched on in settings.
+    const sourceRows = (['donation', 'resub', 'chat', 'manual'] as const)
+      .map((key) => ({ key, count: stats.sources?.[key] ?? 0 }))
+      .filter((r) => r.count > 0)
+      .sort((a, b) => b.count - a.count);
+    if (sourceRows.length > 1) {
+      const sourceTotal = sourceRows.reduce((sum, r) => sum + r.count, 0);
+      const top = sourceRows[0];
+      const pct = (n: number) => Math.round((n / sourceTotal) * 100);
+      built.push({
+        key: 'sources',
+        render: () => (
+          <div className="wr-poster wr-sources">
+            <span className="wr-eyebrow">{wt('wrapped.sourcesTitle')}</span>
+            <div className="wr-sources-top">
+              <div className="wr-sources-name wr-rough">{wt(`wrapped.source.${top.key}`)}</div>
+              <div className="wr-sources-share">{wt('wrapped.sourcesShare', { pct: pct(top.count) })}</div>
+            </div>
+            <ol className="wr-sources-list">
+              {sourceRows.map((r, i) => (
+                <li key={r.key} className={`wr-source${i === 0 ? ' is-top' : ''}`}>
+                  <span className="wr-source-name">{wt(`wrapped.source.${r.key}`)}</span>
+                  <span className="wr-source-count">{popCount('wrapped.requestersCount', r.count)}</span>
+                  <span className="wr-source-pct">{pct(r.count)}%</span>
+                  <span className="wr-source-track" aria-hidden="true">
+                    <i style={{ transform: `scaleX(${Math.max(r.count / top.count, 0.015)})`, animationDelay: `${0.3 + i * 0.1}s` }} />
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {narrative.captions.sources && <p className="wr-lore">{narrative.captions.sources}</p>}
+          </div>
+        ),
+      });
+    }
+
     const peakMonth = stats.monthly.length > 1
       ? stats.monthly.reduce((a, b) => (b.count > a.count ? b : a))
       : null;
@@ -646,6 +724,7 @@ export function WrappedPage({ channel }: { channel: string }) {
               {wt('wrapped.backToQueue')}
             </a>
           </div>
+          <FeedbackBox wt={wt} channel={channel} />
           <div className="wrapped-branding">Fila DBD</div>
         </div>
       ),
@@ -668,6 +747,8 @@ export function WrappedPage({ channel }: { channel: string }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Typing (the feedback field): arrows and space belong to the text.
+      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
       if (e.key === 'ArrowRight' || e.key === ' ') goTo(index + 1);
       else if (e.key === 'ArrowLeft') goTo(index - 1);
       else if (e.key === 'Escape') navigate(`/${channel.toLowerCase()}`);

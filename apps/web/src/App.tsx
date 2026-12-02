@@ -44,6 +44,7 @@ import { useAuth, ChannelProvider, useChannel, useLastChannel } from './store';
 import { navigate, handleLinkClick, scrollToTop } from './utils/helpers';
 import { sortRequests, mergeRequests } from './utils/requests';
 import { useTranslation } from './i18n';
+import { relayTarget } from './services/oauthRelay';
 import type { Request } from './types';
 import type { SourcesStoreApi } from './store/channel';
 
@@ -528,6 +529,12 @@ export function App() {
   const [authPending, setAuthPending] = useState(isAuthCallback);
   useEffect(() => {
     if (!isAuthCallback()) return;
+    // A sign-in started on a Pages preview comes back here, to production: hand it over.
+    const preview = relayTarget(window.location);
+    if (preview) {
+      window.location.replace(preview);
+      return;
+    }
     useAuth.getState().handleCallback().then((success) => {
       setAuthPending(false);
       if (success) {

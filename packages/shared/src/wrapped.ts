@@ -57,6 +57,7 @@ export interface WrappedNarrative {
     topSurvivor?: string;
     ratio?: string;
     requesters?: string;
+    sources?: string;
     timeline?: string;
   };
   highlights: WrappedHighlight[];

@@ -254,24 +254,38 @@ queue cache before reloading: `Object.keys(localStorage).filter(k => k.startsWit
 - `loadAndReplayVOD()` - VOD chat replay via GQL
 - `useRequestToasts()` - One toast, updated in place, for what arrives while the page is open (requests + skipped `type: 'none'` messages): one arrival keeps its classic look, more become "3 novos pedidos" / "Huntress e Lich · 2 mensagens sem pedidos de Ana e Beto". It waits while the streamer is off the tab and goes `READ_DELAY_MS` after they're back (`utils/toastDigest.ts`). The baseline is the queue at the first party sync
 
-## Wrapped (Retrospectiva) design
+## Design
 
-The Wrapped pages have their own look, apart from the app's: the trial, not a dashboard
-(`styles/wrapped.css` opens with the rules). Black and grainy, lit from below in blood red, one
-accent colour, hard-cut frames instead of rounded cards, Oswald uppercase roughened by an SVG
-filter (`#wr-rough`) for titles and numbers, serif italic for the AI-written lines.
+⚠️ **Read `DESIGN.md` before any UI work** — it holds the look of the app and of the Wrapped,
+and the list of things that were built once and rejected (nothing tilted or stamp-like, no
+generic SaaS styling, no game assets but portraits, no money on the Wrapped). Add to it when
+a review rejects a design choice, with the reason.
+
+The parts that are code constraints on the Wrapped pages:
 
 - ⚠️ **Every mark is drawn here** (`components/wrapped/marks.tsx`: claw slashes, the reaching
-  limbs, the killer/survivor dial). Don't add the game's logo, icons or UI art to these pages;
-  character portraits are the only game images, as in the queue.
-- No purple, no gradient-clipped text, no pill buttons, no rounded cards: that is the look it
-  replaced. Nothing tilted either: no rubber stamps, no rotated notes or badges. Everything
-  sits square to the page.
-- Slides are sized in `em` from `.wrapped-stage`'s `font-size` clamp, so one value scales a
-  slide from a phone to a desktop. Add new slide CSS in `em`, not `rem`.
+  limbs, the killer/survivor dial). Character portraits are the only game images.
+- Slides are sized in `em` from `.wrapped-stage`'s `font-size` clamp. Add new slide CSS in
+  `em`, not `rem`.
 - The video export draws the same design on a canvas (`PALETTE`, `drawCarved`, `drawClaw` in
   `WrappedExportPage.tsx`): change both together.
 - Looping animations stay transform/opacity only (fog pan, spinner); the rest plays once per slide.
+- A slide is skipped when its data is thin: the sources slide (`stats.sources`, counted from
+  the requests, never from settings) needs two sources with requests.
+- The finale's feedback field (`FeedbackBox`) copies the text and opens the Discord invite:
+  Discord can't be opened with a message written. It reports `fila_wrapped_feedback`
+  (`has_text`, `text_length`, `copied`), never the text.
+
+## Preview deployments sign in through production
+
+A Pages preview (`<hash>.filadbd.pages.dev`) can't be a Twitch redirect URL (no wildcards) and
+the Worker only exchanges codes issued for `FRONTEND_URL/auth/callback`. So a preview asks
+Twitch to return to production's callback with its own host in `state` (`nonce@host`), and
+production's page forwards `code` + `state` to that preview (`services/oauthRelay.ts`,
+`relayTarget` in `App.tsx`), which exchanges the code naming production's callback. Only
+single-label hosts under `filadbd.pages.dev` are ever a target — never loosen that check: a
+forwarded code is a sign-in. It needs the relay live on production, and previews talk to the
+production API, so a preview can't show Worker changes that aren't deployed yet.
 
 ## Sessions & the queue switch
 
