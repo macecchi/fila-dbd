@@ -5,50 +5,68 @@ import { useAuth } from '../../store';
 import { useTranslation, tLocale, type Locale } from '../../i18n';
 import { navigate } from '../../utils/helpers';
 import { getCharacterPortrait, getCharacterPortraitLarge, tryLocalMatch } from '../../data/characters';
-import { CURRENT_WRAPPED_EDITION, WRAPPED_MIN_BUILDS, getWrappedEdition, type WrappedPayload, type WrappedLanguage } from '@filadbd/shared';
-import { fetchPublicWrapped, generateWrapped, WrappedError } from '../../services/wrapped';
+import { CURRENT_WRAPPED_EDITION, WRAPPED_MIN_BUILDS, getWrappedEdition, type WrappedPayload, type WrappedLanguage, type WrappedFeedback } from '@filadbd/shared';
+import { fetchPublicWrapped, generateWrapped, fetchWrappedFeedback, saveWrappedFeedback, WrappedError } from '../../services/wrapped';
 import { track } from '../../services/analytics';
 import { ClawMarks, ReachingLimbs, SplitDial } from './marks';
 import '../../styles/wrapped.css';
 
 const base = import.meta.env.BASE_URL;
-const DISCORD_URL = 'https://discord.gg/hXsAgk5KnX';
 
-// Feedback at the end of the recap. Discord can't be opened with a message already
-// written, so what was typed is copied and Discord opens next to it: the hint says to paste.
-function FeedbackBox({ wt, channel }: { wt: (key: any) => string; channel: string }) {
-  const [text, setText] = useState('');
-  const [sent, setSent] = useState(false);
-  const send = async () => {
-    const message = text.trim();
-    // Opened first, inside the click: a window opened after an await is a blocked popup.
-    window.open(DISCORD_URL, '_blank', 'noopener');
-    let copied = false;
-    if (message) {
-      try {
-        await navigator.clipboard.writeText(message);
-        copied = true;
-      } catch {
-        // No clipboard (permissions, insecure context): the text stays in the field to copy by hand.
-      }
-    }
-    setSent(copied);
-    track('fila_wrapped_feedback', { channel: channel.toLowerCase(), has_text: !!message, text_length: message.length, copied });
-  };
+function Thumb({ down }: { down?: boolean }) {
   return (
-    <div className="wr-feedback" onClick={(e) => e.stopPropagation()}>
-      <label className="wr-feedback-label" htmlFor="wr-feedback-text">{wt('wrapped.feedbackTitle')}</label>
-      <textarea
-        id="wr-feedback-text"
-        className="wr-feedback-text"
-        rows={2}
-        maxLength={1000}
-        value={text}
-        placeholder={wt('wrapped.feedbackPlaceholder')}
-        onChange={(e) => { setText(e.target.value); setSent(false); }}
+    <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" style={down ? { transform: 'scaleY(-1)' } : undefined}>
+      <path
+        d="M7 10.5V20H4V10.5h3Zm2 9.5h7.6a2 2 0 0 0 2-1.6l1.3-6.2A2 2 0 0 0 18 9.8h-4.6l.7-3.6A1.8 1.8 0 0 0 12.4 4L9 10.2V20Z"
+        fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"
       />
-      <button className="wr-feedback-send" onClick={send}>{wt('wrapped.feedbackSend')}</button>
-      <p className="wr-feedback-hint" aria-live="polite">{sent ? wt('wrapped.feedbackCopied') : wt('wrapped.feedbackHint')}</p>
+    </svg>
+  );
+}
+
+// The streamer's thumbs up/down at the end of their own recap, saved on the wrapped row.
+function FeedbackVote({ wt, channel, edition }: { wt: (key: any) => string; channel: string; edition: string }) {
+  const [vote, setVote] = useState<WrappedFeedback | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    fetchWrappedFeedback(edition, channel)
+      .then((v) => { if (alive) setVote(v); })
+      .catch(() => {})
+      .finally(() => { if (alive) setLoaded(true); });
+    return () => { alive = false; };
+  }, [edition, channel]);
+
+  const choose = async (pick: WrappedFeedback) => {
+    const previous = vote;
+    const next = previous === pick ? null : pick;
+    setVote(next);
+    try {
+      await saveWrappedFeedback(edition, channel, next);
+      track('fila_wrapped_feedback', { channel: channel.toLowerCase(), vote: next });
+    } catch {
+      setVote(previous);
+      toast.error(wt('wrapped.feedbackFailed'));
+    }
+  };
+
+  return (
+    <div className="wr-feedback" onClick={(e) => e.stopPropagation()} data-loaded={loaded || undefined}>
+      <span className="wr-feedback-label" id="wr-feedback-label">{wt('wrapped.feedbackTitle')}</span>
+      <div className="wr-feedback-votes" role="group" aria-labelledby="wr-feedback-label">
+        {(['up', 'down'] as const).map((v) => (
+          <button
+            key={v}
+            className="wr-feedback-vote"
+            aria-pressed={vote === v}
+            aria-label={wt(v === 'up' ? 'wrapped.feedbackUp' : 'wrapped.feedbackDown')}
+            disabled={!loaded}
+            onClick={() => choose(v)}
+          >
+            <Thumb down={v === 'down'} />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -445,7 +463,6 @@ export function WrappedPage({ channel }: { channel: string }) {
           <dl className="wr-tally">
             <div className="wr-tally-row"><dt>{wt('wrapped.peopleLabel')}</dt><dd><PopNumber n={stats.distinctRequesters} format={fmt} /></dd></div>
             <div className="wr-tally-row"><dt>{wt('wrapped.charactersLabel')}</dt><dd><PopNumber n={stats.distinctCharacters} format={fmt} /></dd></div>
-            <div className="wr-tally-row"><dt>{wt('wrapped.doneLabel')}</dt><dd><PopNumber n={stats.doneRequests} format={fmt} /></dd></div>
           </dl>
           {narrative.captions.totals && <p className="wr-lore">{narrative.captions.totals}</p>}
         </div>
@@ -775,7 +792,7 @@ export function WrappedPage({ channel }: { channel: string }) {
               {wt('wrapped.backToQueue')}
             </a>
           </div>
-          <FeedbackBox wt={wt} channel={channel} />
+          {isOwner && <FeedbackVote wt={wt} channel={channel} edition={payload.edition} />}
           <div className="wrapped-branding">Fila DBD</div>
         </div>
       ),
@@ -798,8 +815,6 @@ export function WrappedPage({ channel }: { channel: string }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Typing (the feedback field): arrows and space belong to the text.
-      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
       if (e.key === 'ArrowRight' || e.key === ' ') goTo(index + 1);
       else if (e.key === 'ArrowLeft') goTo(index - 1);
       else if (e.key === 'Escape') navigate(`/${channel.toLowerCase()}`);

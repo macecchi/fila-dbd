@@ -275,9 +275,10 @@ The parts that are code constraints on the Wrapped pages:
   (`stats.builds`) needs `WRAPPED_MIN_BUILDS` donations with a build extra. Builds count once
   per donation (`lower(donor)|timestamp`: a split donation repeats its extra on every row) and
   skip bids typed in the build field (`isMoneyText`). The video export has no builds slide.
-- The finale's feedback field (`FeedbackBox`) copies the text and opens the Discord invite:
-  Discord can't be opened with a message written. It reports `fila_wrapped_feedback`
-  (`has_text`, `text_length`, `copied`), never the text.
+- The finale's thumbs up/down (`FeedbackVote`) is the streamer's only, one vote per
+  retrospective, stored on the `wrapped` row (`feedback`, `feedback_at`) through the owner-only
+  `GET`/`PUT /api/wrapped/:edition/feedback` — never in the public payload. Regenerating clears
+  it. It reports `fila_wrapped_feedback` (`channel`, `vote`).
 
 ## Preview deployments sign in through production
 
@@ -395,8 +396,8 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
   viewers read the same one from `GET /rooms/:roomId/wrapped/:edition`; only
   `POST /api/wrapped/:edition/generate` is the owner's. Editions live in
   `packages/shared/src/wrapped.ts` (`WRAPPED_EDITIONS`): add an entry to open the next one.
-  ⚠️ `doneRequests` counts `done = 1`, which before `deleted_at` existed also covered deleted
-  requests (see above), so it overstates "played" for old history.
+  It counts requests received, never played: `done = 1` also covered deleted requests before
+  `deleted_at` existed (see above), so a "played" figure would overstate old history.
 - `requests.identifying_at` / `identify_attempts` — the Worker's claim and retry count while it
   identifies a request; see "The Worker identifies requests".
 - ⚠️ Timestamps are written as ISO-8601 with `Z`. Use `strftime('%Y-%m-%dT%H:%M:%fZ','now')`,

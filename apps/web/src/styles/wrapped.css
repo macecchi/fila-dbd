@@ -1103,19 +1103,16 @@
   margin-top: 0.6em;
 }
 
-/* Feedback, under the finale: one field and one button, square to the page. */
+/* The streamer's thumbs up/down, under the finale: two square buttons, the chosen one in blood. */
 .wr-feedback {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.55em;
-  width: 100%;
-  max-width: 28em;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9em;
   margin-top: 0.2em;
   padding-top: 0.9em;
   font-size: 0.85em;
   border-top: 1px solid var(--w-faint);
-  text-align: left;
 }
 
 .wr-feedback-label {
@@ -1126,46 +1123,27 @@
   color: var(--w-dim);
 }
 
-.wr-feedback-text {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0.6em 0.7em;
-  background: rgba(0, 0, 0, 0.5);
-  border: 1px solid rgba(220, 213, 198, 0.18);
-  border-radius: 0;
-  color: var(--w-bone);
-  /* 16px at least, or iOS zooms the page on focus. */
-  font-size: max(16px, 0.95em);
-  line-height: 1.35;
-  resize: none;
-}
+.wr-feedback-votes { display: flex; gap: 0.5em; }
 
-.wr-feedback-text::placeholder { color: rgba(220, 213, 198, 0.35); font-style: italic; }
-.wr-feedback-text:focus-visible { outline: none; border-color: var(--w-bone); }
-
-.wr-feedback-send {
-  align-self: flex-start;
-  padding: 0.55em 1em;
+.wr-feedback-vote {
+  display: grid;
+  place-items: center;
+  width: 2.6em;
+  height: 2.6em;
+  padding: 0;
   background: none;
   border: 1px solid rgba(220, 213, 198, 0.35);
+  border-radius: 0;
   color: var(--w-bone);
-  font-family: var(--w-carved);
-  font-size: 0.82em;
-  font-weight: 600;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
+  font-size: 1em;
   cursor: pointer;
 }
 
-.wr-feedback-send:hover { border-color: var(--w-bone); }
-.wr-feedback-send:focus-visible { outline: 2px solid var(--w-bone); outline-offset: 2px; }
-
-.wr-feedback-hint {
-  margin: 0;
-  font-style: italic;
-  font-size: 0.82em;
-  color: var(--w-dim);
-}
+.wr-feedback-vote svg { width: 1.25em; height: 1.25em; }
+.wr-feedback-vote:hover { border-color: var(--w-bone); }
+.wr-feedback-vote:focus-visible { outline: 2px solid var(--w-bone); outline-offset: 2px; }
+.wr-feedback-vote:disabled { opacity: 0.4; cursor: default; }
+.wr-feedback-vote[aria-pressed="true"] { background: var(--w-blood); border-color: var(--w-blood); }
 
 .wrapped-branding {
   margin-top: 0.3em;

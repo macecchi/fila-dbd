@@ -1,7 +1,7 @@
 // Wrapped ("Retrospectiva") API calls. Imported only by the lazy WrappedPage
 // chunk — keep it out of the eager entry.
 import { useAuth } from '../store/auth';
-import type { WrappedPayload, WrappedLanguage } from '@filadbd/shared';
+import type { WrappedPayload, WrappedLanguage, WrappedFeedback } from '@filadbd/shared';
 import { API_URL } from '../config';
 
 export class WrappedError extends Error {
@@ -57,3 +57,21 @@ export async function generateWrapped(edition: string, language: WrappedLanguage
   }
   return parseWrapped(res);
 }
+
+async function feedbackRequest(edition: string, channel: string, init?: RequestInit): Promise<WrappedFeedback | null> {
+  const token = await useAuth.getState().getAccessToken();
+  if (!token) throw new WrappedError('failed');
+  const query = init ? '' : devChannel(channel) ? `?channel=${devChannel(channel)}` : '';
+  const res = await fetch(`${API_URL}/api/wrapped/${edition}/feedback${query}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new WrappedError(res.status === 404 ? 'not_generated' : 'failed');
+  return ((await res.json()) as { feedback: WrappedFeedback | null }).feedback;
+}
+
+// The streamer's own thumbs up/down: owner-only, kept outside the public payload.
+export const fetchWrappedFeedback = (edition: string, channel: string) => feedbackRequest(edition, channel);
+
+export const saveWrappedFeedback = (edition: string, channel: string, vote: WrappedFeedback | null) =>
+  feedbackRequest(edition, channel, { method: 'PUT', body: JSON.stringify({ vote, channel: devChannel(channel) }) });

@@ -6,7 +6,7 @@ import { verifyJwt, type JwtPayload } from "./jwt";
 import { clipMessage, extractCharacters } from "./gemini";
 import { DAILY_EXTRACT_LIMIT, roomStatus, roomsSync, PRESENCE_TTL_MS } from "./rooms";
 import { errorMessage, log } from "./log";
-import { MAX_DONATION_REQUESTS, type RequestExtraType, type WrappedPayload, type WrappedLanguage } from "@filadbd/shared";
+import { MAX_DONATION_REQUESTS, type RequestExtraType, type WrappedPayload, type WrappedLanguage, type WrappedFeedback } from "@filadbd/shared";
 import { getWrappedEdition, wrappedEditionLabel, WRAPPED_MIN_REQUESTS } from "@filadbd/shared";
 import { computeWrappedStats, generateWrappedNarrative, NarrativeError } from "./wrapped";
 import { getAppToken, getValidatedAppToken, fetchProfiles, fetchStreams, fetchRecentVodThumbs, cacheProfiles, sendChatMessage, checkBotIsMod } from "./twitch";
@@ -502,7 +502,7 @@ api.post("/wrapped/:edition/generate", async (c) => {
 
   await c.env.DB.prepare(
     `INSERT INTO wrapped (room_id, edition, payload, generated_at, model) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)
-     ON CONFLICT (room_id, edition) DO UPDATE SET payload = excluded.payload, generated_at = excluded.generated_at, model = excluded.model`
+     ON CONFLICT (room_id, edition) DO UPDATE SET payload = excluded.payload, generated_at = excluded.generated_at, model = excluded.model, feedback = NULL, feedback_at = NULL`
   ).bind(roomId, edition.id, JSON.stringify(payload), narrativeModel).run();
   log.info(roomId, `[wrapped] generated ${edition.id}`, { requests: stats.totalRequests, language, model: narrativeModel });
 
@@ -514,6 +514,29 @@ api.post("/wrapped/:edition/generate", async (c) => {
   }
 
   return c.json({ wrapped: payload });
+});
+
+// The streamer's thumbs up/down on their own retrospective. Owner-only, never in the public payload.
+api.get("/wrapped/:edition/feedback", async (c) => {
+  const roomId = devWrappedRoomOverride(c.env, c.req.query("channel")) ?? c.get("jwtPayload").login.toLowerCase();
+  const row = await c.env.DB.prepare("SELECT feedback FROM wrapped WHERE room_id = ? AND edition = ?")
+    .bind(roomId, c.req.param("edition")).first<{ feedback: WrappedFeedback | null }>();
+  if (!row) return c.json({ error: "not_generated" }, 404);
+  return c.json({ feedback: row.feedback });
+});
+
+api.put("/wrapped/:edition/feedback", async (c) => {
+  const body = await c.req.json().catch(() => null) as { vote?: unknown; channel?: string } | null;
+  const vote = body?.vote;
+  if (vote !== "up" && vote !== "down" && vote !== null) return c.json({ error: "invalid_vote" }, 400);
+  const roomId = devWrappedRoomOverride(c.env, body?.channel) ?? c.get("jwtPayload").login.toLowerCase();
+  const res = await c.env.DB.prepare(
+    `UPDATE wrapped SET feedback = ?1, feedback_at = CASE WHEN ?1 IS NULL THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
+     WHERE room_id = ?2 AND edition = ?3`
+  ).bind(vote, roomId, c.req.param("edition")).run();
+  if (!res.meta.changes) return c.json({ error: "not_generated" }, 404);
+  log.info(roomId, `[wrapped] feedback ${vote ?? "cleared"}`);
+  return c.json({ feedback: vote });
 });
 
 app.route("/api", api);

@@ -36,7 +36,6 @@ export interface WrappedBuildStats {
 
 export interface WrappedStats {
   totalRequests: number;
-  doneRequests: number;
   killerCount: number;
   survivorCount: number;
   distinctCharacters: number;
@@ -99,6 +98,9 @@ export interface WrappedPayload {
   stats: WrappedStats;
   narrative: WrappedNarrative;
 }
+
+// The streamer's own thumbs up/down, kept on the wrapped row, outside the public payload.
+export type WrappedFeedback = 'up' | 'down';
 
 export interface WrappedEdition {
   id: string;

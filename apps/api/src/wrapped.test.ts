@@ -25,7 +25,6 @@ const mockNarrative = vi.mocked(generateWrappedNarrative);
 
 const STATS: WrappedStats = {
   totalRequests: 120,
-  doneRequests: 100,
   killerCount: 90,
   survivorCount: 30,
   distinctCharacters: 25,

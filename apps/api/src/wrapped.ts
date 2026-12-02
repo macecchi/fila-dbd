@@ -59,7 +59,6 @@ export async function computeWrappedStats(
   ] = await Promise.all([
     db.prepare(
       `SELECT COUNT(*) AS total,
-              SUM(done) AS done_count,
               SUM(CASE WHEN type = 'killer' THEN 1 ELSE 0 END) AS killer_count,
               SUM(CASE WHEN type = 'survivor' THEN 1 ELSE 0 END) AS survivor_count,
               COUNT(DISTINCT CASE WHEN character != '' THEN character END) AS distinct_chars,
@@ -143,7 +142,6 @@ export async function computeWrappedStats(
 
   const stats: WrappedStats = {
     totalRequests: totals?.total ?? 0,
-    doneRequests: totals?.done_count ?? 0,
     killerCount: totals?.killer_count ?? 0,
     survivorCount: totals?.survivor_count ?? 0,
     distinctCharacters: totals?.distinct_chars ?? 0,
@@ -277,7 +275,7 @@ ${buildTexts.join('\n')}
 ` : ''}
 Write in English, in a fun, affectionate and dramatic tone (DBD theme: the fog, the Entity, hooks, generators — don't overdo it). Use the REAL nicknames and slang the community uses in the messages above when they exist. Use game terms (items, powers, mechanics) only as they appear in the real messages or by their in-game English name; never make one up. Never invent numbers — only use the ones provided, and write large numbers with thousands separators (e.g. 1,361). Short sentences: each text fits a phone slide (max ~140 characters, titles max ~40).
 
-Requests are characters the community asks the streamer to PLAY, so the killerCount vs survivorCount split defines the channel's identity: a killer-heavy split means "${channelName}" mostly plays killer (and vice versa). Write every text from that identity — never portray the streamer as the opposite side.
+totalRequests counts requests RECEIVED; there is no figure for how many were played, so never say how many were played or completed. Requests are characters the community asks the streamer to PLAY, so the killerCount vs survivorCount split defines the channel's identity: a killer-heavy split means "${channelName}" mostly plays killer (and vice versa). Write every text from that identity — never portray the streamer as the opposite side.
 
 Return ONLY JSON:
 - personaTitle: a "personality" title for the community/streamer based on the data (e.g. "The Huntress Nation", "Temple of Killer Terror"). Creative and specific to this channel.
@@ -309,7 +307,7 @@ ${buildTexts.join('\n')}
 ` : ''}
 Escreva em português brasileiro, tom divertido, carinhoso e dramático (tema DBD: neblina, a Entidade, ganchos, geradores — sem exagerar). Use os apelidos e gírias REAIS que a comunidade usa nas mensagens acima quando existirem (ex: "demogogo", "pigzinha"). Termos do jogo (itens, poderes, mecânicas): use só como aparecem nas mensagens reais ou o nome em inglês do jogo; nunca traduza nem invente um termo. Nunca invente números — use apenas os fornecidos, e escreva números grandes com separador de milhar (ex: 1.361). Frases curtas: cada texto cabe num slide de celular (máx ~140 caracteres, títulos máx ~40).
 
-Os pedidos são personagens que a comunidade pede para o streamer JOGAR, então a proporção killerCount vs survivorCount define a identidade do canal: maioria killer significa que "${channelName}" joga principalmente de killer (e vice-versa). Escreva todos os textos a partir dessa identidade — nunca retrate o streamer como o lado oposto.
+totalRequests conta pedidos RECEBIDOS; não há número de quantos foram jogados, então nunca diga quantos foram jogados ou atendidos. Os pedidos são personagens que a comunidade pede para o streamer JOGAR, então a proporção killerCount vs survivorCount define a identidade do canal: maioria killer significa que "${channelName}" joga principalmente de killer (e vice-versa). Escreva todos os textos a partir dessa identidade — nunca retrate o streamer como o lado oposto.
 
 Retorne APENAS JSON:
 - personaTitle: um título de "personalidade" para a comunidade/streamer baseado nos dados (ex: "A Nação da Huntress", "Templo do Terror dos Killers"). Criativo e específico deste canal.

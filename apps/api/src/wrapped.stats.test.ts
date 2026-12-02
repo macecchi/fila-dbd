@@ -45,7 +45,6 @@ describe('computeWrappedStats', () => {
     const { stats, requesterNames } = await computeWrappedStats(d1, 'streamer', CURRENT_WRAPPED_EDITION);
 
     expect(stats.totalRequests).toBe(6);
-    expect(stats.doneRequests).toBe(5);
     expect(stats.killerCount).toBe(5);
     expect(stats.survivorCount).toBe(1);
     expect(stats.distinctCharacters).toBe(4);
