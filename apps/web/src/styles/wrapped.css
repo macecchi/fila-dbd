@@ -948,6 +948,39 @@
 
 .wr-source.is-top .wr-source-track i { background: var(--w-blood); }
 
+/* --- Builds: what chat asks the streamer to play --- */
+
+.wr-builds { gap: 1em; }
+
+.wr-build-themes { width: 100%; display: flex; flex-direction: column; gap: 0.4em; }
+
+.wr-build-themes-label {
+  font-family: var(--w-carved);
+  font-size: 0.78em;
+  font-weight: 500;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--w-dim);
+}
+
+.wr-build-themes ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--w-faint);
+}
+
+.wr-build-themes li {
+  padding: 0.5em 0;
+  border-bottom: 1px solid var(--w-faint);
+  font-family: var(--w-carved);
+  font-size: 1.1em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--w-bone);
+}
+
 /* --- Funniest usernames: entries in a ledger --- */
 
 .wr-notes-stack {

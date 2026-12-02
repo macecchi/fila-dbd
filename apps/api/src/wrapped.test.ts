@@ -120,7 +120,7 @@ const STORED_PAYLOAD: WrappedPayload = {
 describe('Wrapped endpoints', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockCompute.mockResolvedValue({ stats: STATS, sampleMessages: [], requesterNames: ['viewer1'] });
+    mockCompute.mockResolvedValue({ stats: STATS, sampleMessages: [], requesterNames: ['viewer1'], buildTexts: [] });
     mockNarrative.mockResolvedValue({ narrative: NARRATIVE, model: 'gemini-3.6-flash' });
   });
 
@@ -148,7 +148,7 @@ describe('Wrapped endpoints', () => {
     });
 
     it('422s when there is not enough data', async () => {
-      mockCompute.mockResolvedValue({ stats: { ...STATS, totalRequests: 3 }, sampleMessages: [], requesterNames: [] });
+      mockCompute.mockResolvedValue({ stats: { ...STATS, totalRequests: 3 }, sampleMessages: [], requesterNames: [], buildTexts: [] });
       const token = await createTestToken();
       const res = await app.request('/api/wrapped/2026/generate', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }, makeEnv(), executionCtx);
       expect(res.status).toBe(422);

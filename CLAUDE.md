@@ -271,7 +271,10 @@ The parts that are code constraints on the Wrapped pages:
   `WrappedExportPage.tsx`): change both together.
 - Looping animations stay transform/opacity only (fog pan, spinner); the rest plays once per slide.
 - A slide is skipped when its data is thin: the sources slide (`stats.sources`, counted from
-  the requests, never from settings) needs two sources with requests.
+  the requests, never from settings) needs two sources with requests; the builds slide
+  (`stats.builds`) needs `WRAPPED_MIN_BUILDS` donations with a build extra. Builds count once
+  per donation (`lower(donor)|timestamp`: a split donation repeats its extra on every row) and
+  skip bids typed in the build field (`isMoneyText`). The video export has no builds slide.
 - The finale's feedback field (`FeedbackBox`) copies the text and opens the Discord invite:
   Discord can't be opened with a message written. It reports `fila_wrapped_feedback`
   (`has_text`, `text_length`, `copied`), never the text.
@@ -382,7 +385,8 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
   `payload`). Stats are SQL aggregations over `requests` (`computeWrappedStats` in
   `src/wrapped.ts`; they read the room's whole history through `idx_requests_room`, so a
   generation costs about a dozen passes over the room's rows, capped at 5 a day per room in
-  KV); the narrative (persona, captions, highlights, funniest usernames) is one Gemini call. A
+  KV); the narrative (persona, captions, highlights, funniest usernames, build themes) is one
+  Gemini call, which also reads the build texts from `requests.extras`. A
   failed narrative stores nothing and is a `warn`: the streamer sees "try again". The whole
   retrospective is single-language: the owner picks pt-BR or en when generating, and the page
   renders every label from `payload.language` (`tLocale`), whatever the viewer's app locale.

@@ -22,6 +22,18 @@ export interface WrappedRequesterEntry {
   count: number;
 }
 
+export interface WrappedBuildCharacter extends WrappedRankEntry {
+  type: 'killer' | 'survivor';
+}
+
+// Donations that asked for a build (the paid "build" extra), counted once per donation:
+// a donation that pays for several requests repeats its build text on each row.
+export interface WrappedBuildStats {
+  count: number;
+  topCharacters: WrappedBuildCharacter[];
+  topRequester: WrappedRequesterEntry | null;
+}
+
 export interface WrappedStats {
   totalRequests: number;
   doneRequests: number;
@@ -37,6 +49,8 @@ export interface WrappedStats {
   sources: { donation: number; resub: number; chat: number; manual: number };
   firstRequest: { donor: string; character: string; timestamp: string } | null;
   loyalFan: { donor: string; character: string; count: number } | null;
+  // Absent on payloads generated before build stats, and on rooms with no builds.
+  builds?: WrappedBuildStats;
 }
 
 export interface WrappedHighlight {
@@ -59,7 +73,10 @@ export interface WrappedNarrative {
     requesters?: string;
     sources?: string;
     timeline?: string;
+    builds?: string;
   };
+  // Recurring themes in the community's build requests, in their own words.
+  buildThemes?: string[];
   highlights: WrappedHighlight[];
   // LLM-picked funniest community usernames, each with a one-liner comment.
   funniestNames: { name: string; comment: string }[];
@@ -109,3 +126,6 @@ export function wrappedEditionLabel(edition: WrappedEdition, language: WrappedLa
 
 // Minimum identified requests for a wrapped to be worth generating.
 export const WRAPPED_MIN_REQUESTS = 10;
+
+// Build donations needed for the builds slide (and for the narrative to talk about builds).
+export const WRAPPED_MIN_BUILDS = 5;

@@ -427,7 +427,7 @@ api.post("/wrapped/:edition/generate", async (c) => {
     return c.json({ error: "daily_limit_exceeded", limit: DAILY_WRAPPED_GENERATE_LIMIT }, 429);
   }
 
-  const { stats, sampleMessages, requesterNames } = await computeWrappedStats(c.env.DB, roomId, edition);
+  const { stats, sampleMessages, requesterNames, buildTexts } = await computeWrappedStats(c.env.DB, roomId, edition);
 
   if (stats.totalRequests < WRAPPED_MIN_REQUESTS) {
     return c.json({ error: "not_enough_data", minRequests: WRAPPED_MIN_REQUESTS, totalRequests: stats.totalRequests }, 422);
@@ -452,7 +452,7 @@ api.post("/wrapped/:edition/generate", async (c) => {
   let vodThumbs: string[];
   try {
     [narrativeResult, vodThumbs] = await Promise.all([
-      generateWrappedNarrative(roomId, channelName, stats, sampleMessages, requesterNames, c.env.GEMINI_API_KEY, language),
+      generateWrappedNarrative(roomId, channelName, stats, sampleMessages, requesterNames, c.env.GEMINI_API_KEY, language, buildTexts),
       token ? fetchRecentVodThumbs(roomId, token, c.env.TWITCH_CLIENT_ID) : Promise.resolve([]),
     ]);
   } catch (e) {
@@ -470,6 +470,7 @@ api.post("/wrapped/:edition/generate", async (c) => {
       ...stats.topRequesters.map((r) => r.donor),
       ...narrative.funniestNames.map((f) => f.name),
       ...(stats.loyalFan ? [stats.loyalFan.donor] : []),
+      ...(stats.builds?.topRequester ? [stats.builds.topRequester.donor] : []),
     ];
     const logins = [...new Set(
       featured.map((n) => n.trim().toLowerCase()).filter((n) => /^[a-z0-9_]{3,25}$/.test(n))

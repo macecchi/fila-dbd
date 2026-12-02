@@ -5,7 +5,7 @@ import { useAuth } from '../../store';
 import { useTranslation, tLocale, type Locale } from '../../i18n';
 import { navigate } from '../../utils/helpers';
 import { getCharacterPortrait, getCharacterPortraitLarge, tryLocalMatch } from '../../data/characters';
-import { CURRENT_WRAPPED_EDITION, getWrappedEdition, type WrappedPayload, type WrappedLanguage } from '@filadbd/shared';
+import { CURRENT_WRAPPED_EDITION, WRAPPED_MIN_BUILDS, getWrappedEdition, type WrappedPayload, type WrappedLanguage } from '@filadbd/shared';
 import { fetchPublicWrapped, generateWrapped, WrappedError } from '../../services/wrapped';
 import { track } from '../../services/analytics';
 import { ClawMarks, ReachingLimbs, SplitDial } from './marks';
@@ -588,6 +588,57 @@ export function WrappedPage({ channel }: { channel: string }) {
               ))}
             </ol>
             {narrative.captions.sources && <p className="wr-lore">{narrative.captions.sources}</p>}
+          </div>
+        ),
+      });
+    }
+
+    const builds = stats.builds;
+    if (builds && builds.count >= WRAPPED_MIN_BUILDS) {
+      const themes = narrative.buildThemes ?? [];
+      const topBuildCount = builds.topCharacters[0]?.count ?? 1;
+      built.push({
+        key: 'builds',
+        render: () => (
+          <div className="wr-poster wr-builds">
+            <span className="wr-eyebrow">{wt('wrapped.buildsTitle')}</span>
+            <div className="wr-sources-top">
+              <div className="wr-sources-name"><PopNumber n={builds.count} format={fmt} /></div>
+              <div className="wr-sources-share">{wt('wrapped.buildsLabel', { count: builds.count })}</div>
+            </div>
+            {builds.topCharacters.length > 0 && (
+              <ol className="wr-ranks">
+                {builds.topCharacters.map((c, i) => {
+                  const thumb = getCharacterPortrait(c.character, c.type);
+                  return (
+                    <li key={c.character} className={`wr-rank wr-rar-${i + 1}`}>
+                      <span className="wr-rank-pos"><b>{ROMAN[i]}</b></span>
+                      {thumb && <img className="wr-rank-thumb" src={thumb} alt="" />}
+                      <span className="wr-rank-name">{c.character}</span>
+                      <span className="wr-rank-count">{popCount('wrapped.buildsCount', c.count)}</span>
+                      {rankBar(c.count, topBuildCount)}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            {themes.length > 0 && (
+              <div className="wr-build-themes">
+                <span className="wr-build-themes-label">{wt('wrapped.buildsThemes')}</span>
+                <ul>
+                  {themes.map((theme) => <li key={theme}>{theme}</li>)}
+                </ul>
+              </div>
+            )}
+            {builds.topRequester && (
+              <dl className="wr-tally">
+                <div className="wr-tally-row">
+                  <dt>{wt('wrapped.buildsTopRequester')}</dt>
+                  <dd>{builds.topRequester.donor}</dd>
+                </div>
+              </dl>
+            )}
+            {narrative.captions.builds && <p className="wr-lore">{narrative.captions.builds}</p>}
           </div>
         ),
       });

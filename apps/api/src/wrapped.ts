@@ -3,7 +3,9 @@ import type {
   WrappedNarrative,
   WrappedEdition,
   WrappedLanguage,
+  WrappedBuildStats,
 } from '@filadbd/shared';
+import { WRAPPED_MIN_BUILDS } from '@filadbd/shared';
 import { errorMessage, log } from './log';
 
 // Quality-first single model for the narrative: it runs at most 5x/day per
@@ -30,7 +32,7 @@ export class NarrativeError extends Error {
 // Worker never managed to identify ("Identificando...") names no character either.
 //
 // These read a room's whole history through `idx_requests_room` (done and pending
-// alike, so neither partial index fits): about a dozen passes over the room's rows
+// alike, so neither partial index fits): about a dozen passes over the room's rows (thirteen with the build lookup)
 // per generation, which the daily limit keeps to a handful of runs.
 const REQ_FILTER = `room_id = ?1 AND deleted_at IS NULL AND timestamp >= ?2 AND timestamp < ?3 AND type != 'none' AND needs_identification = 0`;
 
@@ -38,7 +40,7 @@ export async function computeWrappedStats(
   db: D1Database,
   roomId: string,
   edition: WrappedEdition
-): Promise<{ stats: WrappedStats; sampleMessages: string[]; requesterNames: string[] }> {
+): Promise<{ stats: WrappedStats; sampleMessages: string[]; requesterNames: string[]; buildTexts: string[] }> {
   const bind = [roomId, edition.start, edition.end] as const;
 
   const [
@@ -53,6 +55,7 @@ export async function computeWrappedStats(
     loyalFan,
     samples,
     requesterNames,
+    buildRows,
   ] = await Promise.all([
     db.prepare(
       `SELECT COUNT(*) AS total,
@@ -122,6 +125,17 @@ export async function computeWrappedStats(
        WHERE ${REQ_FILTER} AND source != 'manual' AND LOWER(donor) != LOWER(?1)
        LIMIT 200`
     ).bind(...bind).all<{ donor: string }>(),
+
+    // Every build the room was asked for. `extras` is free JSON: anything that isn't a
+    // valid array of objects is skipped rather than failing the generation.
+    db.prepare(
+      `SELECT r.donor, r.character, r.type, r.source, r.timestamp,
+              json_extract(e.value, '$.text') AS text
+       FROM (SELECT donor, character, type, source, timestamp, extras FROM requests
+             WHERE ${REQ_FILTER} AND extras IS NOT NULL) r,
+            json_each(CASE WHEN json_valid(r.extras) THEN r.extras ELSE '[]' END) e
+       WHERE (CASE WHEN e.type = 'object' THEN json_extract(e.value, '$.type') END) = 'build'`
+    ).bind(...bind).all<BuildRow>(),
   ]);
 
   const sourceMap: Record<string, number> = {};
@@ -149,11 +163,88 @@ export async function computeWrappedStats(
     loyalFan: loyalFan && loyalFan.count >= 3 ? loyalFan : null,
   };
 
+  const { builds, buildTexts } = summarizeBuilds(buildRows.results ?? [], roomId);
+  if (builds) stats.builds = builds;
+
   const sampleMessages = (samples.results ?? []).map(
     (s) => `${s.donor}${s.character ? ` (pediu ${s.character})` : ''}: ${s.message.slice(0, 200)}`
   );
 
-  return { stats, sampleMessages, requesterNames: (requesterNames.results ?? []).map((r) => r.donor) };
+  return { stats, sampleMessages, requesterNames: (requesterNames.results ?? []).map((r) => r.donor), buildTexts };
+}
+
+type BuildRow = { donor: string; character: string; type: string; source: string; timestamp: string; text: unknown };
+
+const BUILD_TEXT_MAX = 120;
+const BUILD_TEXTS_KEPT = 40;
+
+// Viewers bid on the build slot too ("100 no Over", "bota mais 50"): a short text with an
+// amount is money, not a build, and must never reach the narrative.
+export function isMoneyText(text: string): boolean {
+  if (/r\$|\breais\b|\breal\b/i.test(text)) return true;
+  return /\d{2,}/.test(text) && text.trim().split(/\s+/).length <= 4;
+}
+
+export function summarizeBuilds(
+  rows: BuildRow[],
+  roomId: string
+): { builds: WrappedBuildStats | null; buildTexts: string[] } {
+  const donations = new Map<string, { donor: string; manual: boolean; text: string; characters: Map<string, 'killer' | 'survivor'> }>();
+  for (const row of rows) {
+    const text = typeof row.text === 'string' ? row.text.replace(/\s+/g, ' ').trim() : '';
+    if (!text || isMoneyText(text)) continue;
+    // A donation that pays for several requests writes one row per request, same donor and timestamp.
+    const key = `${row.donor.toLowerCase()}|${row.timestamp}`;
+    let d = donations.get(key);
+    if (!d) {
+      d = { donor: row.donor, manual: row.source === 'manual', text, characters: new Map() };
+      donations.set(key, d);
+    }
+    if (row.character && (row.type === 'killer' || row.type === 'survivor')) d.characters.set(row.character, row.type);
+  }
+  if (donations.size === 0) return { builds: null, buildTexts: [] };
+
+  const perCharacter = new Map<string, { character: string; type: 'killer' | 'survivor'; count: number }>();
+  const perDonor = new Map<string, { donor: string; count: number }>();
+  for (const d of donations.values()) {
+    for (const [character, type] of d.characters) {
+      const c = perCharacter.get(character) ?? { character, type, count: 0 };
+      c.count += 1;
+      perCharacter.set(character, c);
+    }
+    if (d.manual || d.donor.toLowerCase() === roomId.toLowerCase()) continue;
+    const r = perDonor.get(d.donor.toLowerCase()) ?? { donor: d.donor, count: 0 };
+    r.count += 1;
+    perDonor.set(d.donor.toLowerCase(), r);
+  }
+  const byCount = <T extends { count: number }>(a: T, b: T) => b.count - a.count;
+  const topCharacters = [...perCharacter.values()].sort((a, b) => byCount(a, b) || a.character.localeCompare(b.character)).slice(0, 3);
+  const topDonor = [...perDonor.values()].sort(byCount)[0];
+
+  const seen = new Set<string>();
+  const buildTexts: string[] = [];
+  for (const d of [...donations.values()].sort((a, b) => b.text.length - a.text.length)) {
+    const lower = d.text.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    const characters = [...d.characters.keys()].join(', ');
+    const text = d.text.length > BUILD_TEXT_MAX ? `${d.text.slice(0, BUILD_TEXT_MAX - 1)}…` : d.text;
+    buildTexts.push(characters ? `${characters}: ${text}` : text);
+    if (buildTexts.length >= BUILD_TEXTS_KEPT) break;
+  }
+
+  return {
+    builds: {
+      count: donations.size,
+      topCharacters,
+      topRequester: topDonor && topDonor.count >= 2 ? topDonor : null,
+    },
+    buildTexts,
+  };
+}
+
+export function hasBuildsSlide(stats: WrappedStats): boolean {
+  return (stats.builds?.count ?? 0) >= WRAPPED_MIN_BUILDS;
 }
 
 function buildNarrativePrompt(
@@ -161,8 +252,10 @@ function buildNarrativePrompt(
   channelName: string,
   stats: WrappedStats,
   sampleMessages: string[],
-  requesterNames: string[]
+  requesterNames: string[],
+  buildTexts: string[]
 ): string {
+  const withBuilds = hasBuildsSlide(stats) && buildTexts.length > 0;
   if (language === 'en') {
     return `You write the "Wrapped" for Fila DBD — a Spotify-Wrapped-style recap for Dead by Daylight streamers on Twitch. The wrapped for channel "${channelName}" is a sequence of slides; you write the texts that make each slide personal, funny and emotional.
 
@@ -177,7 +270,11 @@ ${sampleMessages.join('\n')}
 <usernames>
 ${requesterNames.join(', ')}
 </usernames>
-
+${withBuilds ? `
+<builds>
+${buildTexts.join('\n')}
+</builds>
+` : ''}
 Write in English, in a fun, affectionate and dramatic tone (DBD theme: the fog, the Entity, hooks, generators — don't overdo it). Use the REAL nicknames and slang the community uses in the messages above when they exist. Use game terms (items, powers, mechanics) only as they appear in the real messages or by their in-game English name; never make one up. Never invent numbers — only use the ones provided, and write large numbers with thousands separators (e.g. 1,361). Short sentences: each text fits a phone slide (max ~140 characters, titles max ~40).
 
 Requests are characters the community asks the streamer to PLAY, so the killerCount vs survivorCount split defines the channel's identity: a killer-heavy split means "${channelName}" mostly plays killer (and vice versa). Write every text from that identity — never portray the streamer as the opposite side.
@@ -186,7 +283,8 @@ Return ONLY JSON:
 - personaTitle: a "personality" title for the community/streamer based on the data (e.g. "The Huntress Nation", "Temple of Killer Terror"). Creative and specific to this channel.
 - personaText: 1 sentence explaining the title.
 - intro: 1 opening sentence for the wrapped, building anticipation.
-- captions: a short, witty caption for each slide — totals (total requests), topKiller, topSurvivor, ratio (killer vs survivor split), requesters (who requested most), sources (which request source brings the most: donation, resub, the subscribers' chat command, or added by hand), timeline (record month/day). Never mention money or donation amounts.
+- captions: a short, witty caption for each slide — totals (total requests), topKiller, topSurvivor, ratio (killer vs survivor split), requesters (who requested most), sources (which request source brings the most: donation, resub, the subscribers' chat command, or added by hand), timeline (record month/day)${withBuilds ? ', builds (the builds the community asks the streamer to play, from <builds>)' : ''}. Never mention money or donation amounts.${withBuilds ? `
+- buildThemes: up to 3 themes that recur in <builds> (a kind of build, a franchise, a running joke), each a few words in the community's own wording. No numbers, no amounts. Empty array if nothing recurs.` : ''}
 - funniestNames: 2 to 4 genuinely funny/creative usernames picked EXACTLY as they appear in <usernames> (puns, references, absurdities). For each, a short good-humored comment celebrating the name (never mocking the person). If no name is truly funny, return an empty array — don't force it.
 - highlights: 2 to 3 highlights that only make sense FOR THIS CHANNEL — pick what's unusual in the data (a fan obsessed with one character, an explosive day, one request source dominating, a memorable real message from above, etc). Each with title and text; when the highlight is about a specific character, also include character with their exact OFFICIAL name (the first name from the stats list, e.g. "Hag") — omit character when there isn't one. No emojis in any text.
 - superlative: a final yearbook-style superlative "award" (title + text), specific to this channel.`;
@@ -204,7 +302,11 @@ ${sampleMessages.join('\n')}
 <nomes_de_usuarios>
 ${requesterNames.join(', ')}
 </nomes_de_usuarios>
-
+${withBuilds ? `
+<builds>
+${buildTexts.join('\n')}
+</builds>
+` : ''}
 Escreva em português brasileiro, tom divertido, carinhoso e dramático (tema DBD: neblina, a Entidade, ganchos, geradores — sem exagerar). Use os apelidos e gírias REAIS que a comunidade usa nas mensagens acima quando existirem (ex: "demogogo", "pigzinha"). Termos do jogo (itens, poderes, mecânicas): use só como aparecem nas mensagens reais ou o nome em inglês do jogo; nunca traduza nem invente um termo. Nunca invente números — use apenas os fornecidos, e escreva números grandes com separador de milhar (ex: 1.361). Frases curtas: cada texto cabe num slide de celular (máx ~140 caracteres, títulos máx ~40).
 
 Os pedidos são personagens que a comunidade pede para o streamer JOGAR, então a proporção killerCount vs survivorCount define a identidade do canal: maioria killer significa que "${channelName}" joga principalmente de killer (e vice-versa). Escreva todos os textos a partir dessa identidade — nunca retrate o streamer como o lado oposto.
@@ -213,7 +315,8 @@ Retorne APENAS JSON:
 - personaTitle: um título de "personalidade" para a comunidade/streamer baseado nos dados (ex: "A Nação da Huntress", "Templo do Terror dos Killers"). Criativo e específico deste canal.
 - personaText: 1 frase explicando o título.
 - intro: 1 frase de abertura da retrospectiva, criando expectativa.
-- captions: legenda curta e espirituosa para cada slide — totals (total de pedidos), topKiller, topSurvivor, ratio (proporção killer vs survivor), requesters (quem mais pediu), sources (de qual fonte vem a maioria dos pedidos: donate, resub, comando de inscritos no chat ou adicionados à mão), timeline (mês/dia recorde). Nunca fale de dinheiro nem de valores de donate.
+- captions: legenda curta e espirituosa para cada slide — totals (total de pedidos), topKiller, topSurvivor, ratio (proporção killer vs survivor), requesters (quem mais pediu), sources (de qual fonte vem a maioria dos pedidos: donate, resub, comando de inscritos no chat ou adicionados à mão), timeline (mês/dia recorde)${withBuilds ? ', builds (as builds que a comunidade pede para o streamer jogar, de <builds>)' : ''}. Nunca fale de dinheiro nem de valores de donate.${withBuilds ? `
+- buildThemes: até 3 temas que se repetem em <builds> (um tipo de build, uma franquia, uma piada recorrente), cada um em poucas palavras, do jeito que a comunidade escreve. Sem números nem valores. Array vazio se nada se repete.` : ''}
 - funniestNames: 2 a 4 nomes de usuário genuinamente engraçados/criativos escolhidos EXATAMENTE como aparecem em <nomes_de_usuarios> (trocadilhos, referências, absurdos). Para cada um, um comment curto e bem-humorado celebrando o nome (nunca zombando da pessoa). Se nenhum nome for realmente engraçado, retorne array vazio — não force.
 - highlights: 2 a 3 destaques que só fazem sentido PARA ESTE CANAL — escolha o que os dados têm de incomum (um fã obcecado por um personagem, um dia explosivo, domínio de uma fonte de pedidos, uma mensagem marcante das reais acima, etc). Cada um com title e text; quando o destaque for sobre um personagem específico, inclua também character com o nome OFICIAL exato dele (o primeiro nome da lista de estatísticas, ex: "Hag") — omita character quando não houver um. Não use emojis em nenhum texto.
 - superlative: um "prêmio" final no estilo superlativo de anuário (title + text), específico deste canal.`;
@@ -225,6 +328,7 @@ async function narrativeAttempt(
   model: string,
   prompt: string,
   requesterNames: string[],
+  withBuilds: boolean,
   apiKey: string
 ): Promise<WrappedNarrative> {
   const res = await fetch(
@@ -257,8 +361,10 @@ async function narrativeAttempt(
                   requesters: { type: 'string' },
                   sources: { type: 'string' },
                   timeline: { type: 'string' },
+                  builds: { type: 'string' },
                 },
               },
+              buildThemes: { type: 'array', items: { type: 'string' } },
               highlights: {
                 type: 'array',
                 items: {
@@ -317,7 +423,32 @@ async function narrativeAttempt(
     .filter((f) => known.has(f.name?.toLowerCase?.()))
     .map((f) => ({ name: known.get(f.name.toLowerCase())!, comment: f.comment }))
     .slice(0, 4);
+  parsed.captions = parsed.captions ?? {};
+  if (withBuilds) {
+    parsed.buildThemes = sanitizeBuildThemes(parsed.buildThemes);
+  } else {
+    delete parsed.captions.builds;
+    delete parsed.buildThemes;
+  }
   return parsed;
+}
+
+const BUILD_THEME_MAX = 48;
+
+export function sanitizeBuildThemes(themes: unknown): string[] {
+  if (!Array.isArray(themes)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const t of themes) {
+    if (typeof t !== 'string') continue;
+    const theme = t.replace(/\s+/g, ' ').trim();
+    if (!theme || theme.length > BUILD_THEME_MAX || /\d/.test(theme) || isMoneyText(theme)) continue;
+    if (seen.has(theme.toLowerCase())) continue;
+    seen.add(theme.toLowerCase());
+    out.push(theme);
+    if (out.length === 3) break;
+  }
+  return out;
 }
 
 export async function generateWrappedNarrative(
@@ -327,13 +458,15 @@ export async function generateWrappedNarrative(
   sampleMessages: string[],
   requesterNames: string[],
   apiKey: string,
-  language: WrappedLanguage = 'pt-BR'
+  language: WrappedLanguage = 'pt-BR',
+  buildTexts: string[] = []
 ): Promise<{ narrative: WrappedNarrative; model: string }> {
-  const prompt = buildNarrativePrompt(language, channelName, stats, sampleMessages, requesterNames);
+  const prompt = buildNarrativePrompt(language, channelName, stats, sampleMessages, requesterNames, buildTexts);
+  const withBuilds = hasBuildsSlide(stats) && buildTexts.length > 0;
 
   for (let attempt = 0; attempt < NARRATIVE_ATTEMPTS; attempt++) {
     try {
-      const narrative = await narrativeAttempt(NARRATIVE_MODEL, prompt, requesterNames, apiKey);
+      const narrative = await narrativeAttempt(NARRATIVE_MODEL, prompt, requesterNames, withBuilds, apiKey);
       return { narrative, model: NARRATIVE_MODEL };
     } catch (e: any) {
       const hasRetry = attempt < NARRATIVE_ATTEMPTS - 1 && (e?.retriable || e?.name === 'TimeoutError');
