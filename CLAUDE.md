@@ -422,7 +422,7 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
 
 **localStorage (seeding only):**
 - `dbd_chat` - Recent chat messages
-- `dbd-auth` - Twitch auth tokens and user info
+- `dbd-auth` - Twitch auth tokens and user info. Every open tab follows it: `store/auth.ts` rehydrates on the `storage` event, so a sign-in or sign-out in one tab reaches the others without a reload (persist alone only reads it at load)
 - `fila-dbd-queue-v{N}-{slug}` - per-room queue cache (stale-while-revalidate). Hydrated into
   the requests store on boot so the queue paints before the room's first `sync-full`, which then
   replaces it (authoritative). Versioned + defensively parsed (`store/queueCache.ts`); bump the

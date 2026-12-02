@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { API_URL } from '../config';
 import { oauthRedirectUri, oauthState } from '../services/oauthRelay';
 
+const AUTH_KEY = 'dbd-auth';
 const TWITCH_CLIENT_ID = import.meta.env.VITE_TWITCH_CLIENT_ID || '';
 
 interface TwitchUser {
@@ -199,7 +200,7 @@ export const useAuth = create<AuthState>()(
       },
     }),
     {
-      name: 'dbd-auth',
+      name: AUTH_KEY,
       partialize: (state) => ({
         accessToken: state.accessToken,
         refreshToken: state.refreshToken,
@@ -209,3 +210,12 @@ export const useAuth = create<AuthState>()(
     }
   )
 );
+
+// Another tab signing in or out writes `dbd-auth`; persist only reads it at load, so pick it up here.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.storageArea !== localStorage || (e.key !== AUTH_KEY && e.key !== null)) return;
+    if (e.newValue === null) useAuth.getState().logout();
+    else void useAuth.persist.rehydrate();
+  });
+}
