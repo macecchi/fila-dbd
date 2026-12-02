@@ -71,6 +71,40 @@ function FeedbackVote({ wt, channel, edition }: { wt: (key: any) => string; chan
   );
 }
 
+const FIT_MIN_PX = 10;
+
+// Shrinks the stage's font-size (every slide is sized in em) until the current slide fits
+// between the top bar and the tap hint, so no window size ever needs a scroll.
+function useFitStage(stageRef: React.RefObject<HTMLDivElement | null>, slideKey: string) {
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    const slide = stage?.querySelector<HTMLElement>(':scope > .wrapped-slide, :scope > .wrapped-status');
+    if (!stage || !slide) return;
+    let frame = 0;
+    const fit = () => {
+      stage.style.fontSize = '';
+      const cs = getComputedStyle(stage);
+      const avail = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      let size = parseFloat(cs.fontSize);
+      for (let i = 0; i < 8 && slide.offsetHeight > avail && size > FIT_MIN_PX; i++) {
+        size = Math.max(FIT_MIN_PX, Math.floor(size * Math.min(0.97, avail / slide.offsetHeight) * 10) / 10);
+        stage.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    ro.observe(stage);
+    ro.observe(slide);
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [stageRef, slideKey]);
+}
+
 // Desktop/laptop pointers can't tap-navigate to the phone-only export flow —
 // they get a QR to scan with their phone instead. Touch devices (the phone
 // itself) jump straight to the route.
@@ -252,10 +286,10 @@ export function WrappedPage({ channel }: { channel: string }) {
   const [index, setIndex] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
 
-  // Tall slides scroll within the stage; start each slide from its top.
   useLayoutEffect(() => {
     stageRef.current?.scrollTo(0, 0);
   }, [index]);
+  useFitStage(stageRef, `${state.phase}:${index}`);
   const [generatingMsg, setGeneratingMsg] = useState(0);
   // Language the retrospective will be generated in (owner picks on the CTA).
   const [genLang, setGenLang] = useState<WrappedLanguage>(locale);

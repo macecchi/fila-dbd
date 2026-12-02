@@ -132,17 +132,19 @@
   flex-direction: column;
   align-items: center;
   cursor: pointer;
-  padding: 3.6rem 1.5rem 3.2rem;
+  /* Top band: close, progress, share. Bottom band: the tap hint. Content never enters either. */
+  padding: 3.6rem 1.5rem 2.6rem;
   box-sizing: border-box;
+  /* Last resort only: useFitStage shrinks the type so a slide fits; scrolling means the window is absurdly small. */
   overflow-y: auto;
   scrollbar-width: none;
-  /* The one dial for the whole page: slides are sized in em. */
-  font-size: clamp(15px, 0.7vw + 1.4vh, 26px);
+  /* The one dial for the whole page: slides are sized in em; useFitStage lowers it when a slide is too tall. */
+  font-size: clamp(15px, min(0.7vw + 1.4vh, 2.4vh), 26px);
 }
 
 .wrapped-stage::-webkit-scrollbar { display: none; }
 
-/* Slides taller than the viewport scroll; shorter ones stay centred. */
+/* Centred between the bands; useFitStage keeps it from being taller than the stage. */
 .wrapped-slide {
   margin: auto 0;
   padding: 0.5em 0 1.5em;
@@ -468,7 +470,7 @@
 .wr-intro-banner {
   position: absolute;
   z-index: -1;
-  inset: -40% -30%;
+  inset: 0 -30%;
   background-size: cover;
   background-position: center;
   opacity: 0.13;
@@ -751,7 +753,7 @@
 .wr-vod-backdrop {
   position: absolute;
   z-index: -1;
-  inset: -30% -25%;
+  inset: 0 -25%;
   background-size: cover;
   background-position: center;
   opacity: 0.12;
@@ -1493,8 +1495,8 @@
   }
 }
 
-/* A short window (a laptop, a landscape phone): the finale drops its emblem so the
-   feedback field still fits without scrolling. */
+/* A short window (a laptop, a landscape phone): the finale drops its emblem so its text
+   doesn't have to shrink as much to fit. */
 @media (max-height: 780px) {
   .wr-finale .wr-emblem { display: none; }
 }

@@ -67,8 +67,12 @@ The trial, not a dashboard. Source of truth: the header of `styles/wrapped.css`.
 - **Marks**: claw slashes, the reaching limbs in the top corners, the killer/survivor dial.
   Original SVG, used sparingly: one mark per slide at most.
 - **Sizing**: slides are in `em` from `.wrapped-stage`'s `font-size` clamp, so one value
-  scales a slide from a phone to a desktop. New slide CSS is in `em`, not `rem`. A slide
-  must fit a 390×844 phone without scrolling.
+  scales a slide from a phone to a desktop. New slide CSS is in `em`, not `rem`.
+- **A slide must fit the window without scrolling, at any size; nothing under the hint.**
+  The stage keeps a top band (close, progress, share) and a bottom band (the tap hint) as
+  padding, and `useFitStage` lowers the stage `font-size` until the slide fits between them.
+  Decorative layers (`.wr-intro-banner`, `.wr-vod-backdrop`) bleed sideways only: one that
+  reaches past the stage vertically makes it scroll even when the text fits.
 - **Motion**: looping animations are transform/opacity only (fog pan, spinner). Everything
   else plays once when the slide enters: rows rise in, bars grow from the left, digits pop.
 - **The video export** draws the same design on a canvas (`PALETTE`, `drawCarved`,
@@ -80,5 +84,6 @@ The trial, not a dashboard. Source of truth: the header of `styles/wrapped.css`.
    ledger list (`.wr-ranks`, `.wr-sources-list`, `.wr-record`), a lore caption.
 2. Show only what the data really has. A slide whose data is thin or absent is skipped,
    not padded (the sources slide appears only when two or more sources have requests).
-3. Screenshot it at 390×844 and at desktop before calling it done, and look for anything
+3. Screenshot it at 390×844 and at desktop, check a short window (1280×720, 360×640) has no
+   stage scroll, before calling it done, and look for anything
    on the Never list.
