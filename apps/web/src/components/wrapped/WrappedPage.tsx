@@ -484,6 +484,8 @@ export function WrappedPage({ channel }: { channel: string }) {
       }
     }
 
+    // Payloads from before the played count was dropped may cite it in this caption.
+    const totalsCaption = 'doneRequests' in stats ? undefined : narrative.captions.totals;
     built.push({
       key: 'totals',
       render: () => (
@@ -498,7 +500,7 @@ export function WrappedPage({ channel }: { channel: string }) {
             <div className="wr-tally-row"><dt>{wt('wrapped.peopleLabel')}</dt><dd><PopNumber n={stats.distinctRequesters} format={fmt} /></dd></div>
             <div className="wr-tally-row"><dt>{wt('wrapped.charactersLabel')}</dt><dd><PopNumber n={stats.distinctCharacters} format={fmt} /></dd></div>
           </dl>
-          {narrative.captions.totals && <p className="wr-lore">{narrative.captions.totals}</p>}
+          {totalsCaption && <p className="wr-lore">{totalsCaption}</p>}
         </div>
       ),
     });
