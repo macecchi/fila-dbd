@@ -6,6 +6,7 @@ import { verifyJwt, type JwtPayload } from "./jwt";
 import { clipMessage, extractCharacters } from "./gemini";
 import { DAILY_EXTRACT_LIMIT, roomStatus, roomsSync, PRESENCE_TTL_MS } from "./rooms";
 import { errorMessage, log } from "./log";
+import { captureEvent } from "./analytics";
 import { MAX_DONATION_REQUESTS, type RequestExtraType, type WrappedPayload, type WrappedLanguage, type WrappedFeedback } from "@filadbd/shared";
 import { getWrappedEdition, wrappedEditionLabel, WRAPPED_MIN_REQUESTS } from "@filadbd/shared";
 import { computeWrappedStats, generateWrappedNarrative, NarrativeError } from "./wrapped";
@@ -34,6 +35,8 @@ type Bindings = {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   EVENTSUB_SECRET?: string;
+  // PostHog public ingestion token, for server-side events (src/analytics.ts). Unset = silent.
+  POSTHOG_KEY?: string;
   DB: D1Database;
   CACHE: KVNamespace;
 };
@@ -500,13 +503,26 @@ api.post("/wrapped/:edition/generate", async (c) => {
     narrative,
   };
 
+  // First retrospective this streamer ever generated (any edition): Mario gets alerted on it.
+  const firstWrapped = !(await c.env.DB.prepare("SELECT 1 FROM wrapped WHERE room_id = ? LIMIT 1").bind(roomId).first());
+
   await c.env.DB.prepare(
     `INSERT INTO wrapped (room_id, edition, payload, generated_at, model) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)
      ON CONFLICT (room_id, edition) DO UPDATE SET payload = excluded.payload, generated_at = excluded.generated_at, model = excluded.model, feedback = NULL, feedback_at = NULL`
   ).bind(roomId, edition.id, JSON.stringify(payload), narrativeModel).run();
-  log.info(roomId, `[wrapped] generated ${edition.id}`, { requests: stats.totalRequests, language, model: narrativeModel });
+  log.info(roomId, `[wrapped] generated ${edition.id}`, { requests: stats.totalRequests, language, model: narrativeModel, first: firstWrapped });
 
-  const putPromise = c.env.CACHE.put(rateLimitKey, String(currentCount + 1), { expirationTtl: 86400 });
+  const putPromise = Promise.all([
+    c.env.CACHE.put(rateLimitKey, String(currentCount + 1), { expirationTtl: 86400 }),
+    // `first = true` drives a PostHog destination that alerts Mario (CLAUDE.md "Observability").
+    captureEvent(c.env.POSTHOG_KEY, "fila_wrapped_generated", roomId, {
+      edition: edition.id,
+      first: firstWrapped,
+      requests: stats.totalRequests,
+      language,
+      url: `${c.env.FRONTEND_URL}/${roomId}/wrapped`,
+    }),
+  ]);
   try {
     c.executionCtx.waitUntil(putPromise);
   } catch {

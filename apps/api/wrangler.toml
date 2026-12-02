@@ -24,7 +24,9 @@ binding = "CACHE"
 id = "local"
 
 [env.production]
-vars = { FRONTEND_URL = "https://filadbd.pages.dev" }
+# POSTHOG_KEY: the public, write-only ingestion token (same as apps/web/.env.production),
+# for the Worker's own PostHog events (src/analytics.ts).
+vars = { FRONTEND_URL = "https://filadbd.pages.dev", POSTHOG_KEY = "phc_CCs7f8DwgPzVqFderx2rUX3XNS54raDHYhz8z8sxDTRW" }
 
 [[env.production.d1_databases]]
 binding = "DB"

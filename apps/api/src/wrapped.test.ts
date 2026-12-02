@@ -176,6 +176,44 @@ describe('Wrapped endpoints', () => {
       expect(JSON.stringify(stored)).not.toMatch(/amount|private/i);
     });
 
+    describe('fila_wrapped_generated event', () => {
+      const captured = async (db: ReturnType<typeof createMockDB>, env: Record<string, unknown> = { POSTHOG_KEY: 'phc_test' }) => {
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+        try {
+          const token = await createTestToken();
+          const res = await app.request('/api/wrapped/2026/generate', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }, { ...makeEnv(db), ...env }, executionCtx);
+          expect(res.status).toBe(200);
+          return fetchSpy.mock.calls
+            .filter(([url]) => String(url).includes('posthog.com'))
+            .map(([, init]) => JSON.parse((init as RequestInit).body as string));
+        } finally {
+          fetchSpy.mockRestore();
+        }
+      };
+
+      it('marks the streamer\'s first retrospective as first', async () => {
+        const [event, ...rest] = await captured(createMockDB());
+        expect(rest).toHaveLength(0);
+        expect(event).toMatchObject({
+          api_key: 'phc_test',
+          event: 'fila_wrapped_generated',
+          distinct_id: 'streamer',
+          properties: { app: 'fila-dbd', channel: 'streamer', edition: '2026', first: true, requests: 120, url: 'https://example.com/streamer/wrapped' },
+        });
+      });
+
+      it('is not first when the streamer already has one', async () => {
+        const db = createMockDB();
+        db._routes.push({ match: 'SELECT 1 FROM wrapped', first: { 1: 1 } });
+        const [event] = await captured(db);
+        expect(event.properties.first).toBe(false);
+      });
+
+      it('sends nothing without a PostHog key', async () => {
+        expect(await captured(createMockDB(), {})).toHaveLength(0);
+      });
+    });
+
     it('enforces the daily generation limit', async () => {
       const cache = createMockKV();
       const today = new Date().toISOString().slice(0, 10);

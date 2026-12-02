@@ -185,6 +185,11 @@ on `app = 'fila-dbd'` (every event carries it). Event names are prefixed `fila_`
     `persist_failed`, `not_room_owner`. They read client events only — the old `fila_party_*`
     server events died with PartyKit. Renaming or retiring an event means updating its alert query.
   - *Error tracking → Discord*: issue created and issue reopened (shared project, all apps).
+  - *Good news → Telegram + Discord*: `fila_wrapped_generated` with `first = true` — a streamer
+    generated their first Retrospectiva (any edition), `meriw_` excluded. Sent by the **Worker**
+    (`captureEvent` in `src/analytics.ts`, keyed by the `POSTHOG_KEY` var in `wrangler.toml`,
+    the same public token as the web app's; unset = silent), on every generation, with `first`
+    from "no `wrapped` row for this room yet".
 - Test locally without touching the real project: build with `VITE_POSTHOG_HOST` pointing at
   a local sink + `VITE_POSTHOG_ALLOW_LOCAL=true`.
   posthog-js drops headless browsers as bots: mask `navigator.webdriver` **and**
