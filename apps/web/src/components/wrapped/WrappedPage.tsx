@@ -8,7 +8,7 @@ import { getCharacterPortrait, getCharacterPortraitLarge, tryLocalMatch } from '
 import { CURRENT_WRAPPED_EDITION, getWrappedEdition, type WrappedPayload, type WrappedLanguage } from '@filadbd/shared';
 import { fetchPublicWrapped, generateWrapped, WrappedError } from '../../services/wrapped';
 import { track } from '../../services/analytics';
-import { ClawMarks, ReachingLimbs, RoughFilter, SplitDial } from './marks';
+import { ClawMarks, ReachingLimbs, SplitDial } from './marks';
 import '../../styles/wrapped.css';
 
 const base = import.meta.env.BASE_URL;
@@ -406,8 +406,8 @@ export function WrappedPage({ channel }: { channel: string }) {
             <span className="wr-eyebrow">{payload.channel.displayName}</span>
           </div>
           <h1 className="wr-intro-title">
-            <span className="wr-intro-title-name wr-rough">{editionName}</span>
-            {editionNo && <span className="wr-intro-title-no wr-rough">{editionNo}</span>}
+            <span className="wr-intro-title-name">{editionName}</span>
+            {editionNo && <span className="wr-intro-title-no">{editionNo}</span>}
           </h1>
           <p className="wr-lore wr-intro-caption">{narrative.intro}</p>
         </div>
@@ -473,7 +473,7 @@ export function WrappedPage({ channel }: { channel: string }) {
                 )}
               </div>
               <div className="wr-champ-titleblock">
-                <h2 className="wr-champ-name wr-rough">{top.character}</h2>
+                <h2 className="wr-champ-name">{top.character}</h2>
                 <div className="wr-champ-count">{popCount('wrapped.requestersCount', top.count)}</div>
               </div>
             </div>
@@ -572,7 +572,7 @@ export function WrappedPage({ channel }: { channel: string }) {
           <div className="wr-poster wr-sources">
             <span className="wr-eyebrow">{wt('wrapped.sourcesTitle')}</span>
             <div className="wr-sources-top">
-              <div className="wr-sources-name wr-rough">{wt(`wrapped.source.${top.key}`)}</div>
+              <div className="wr-sources-name">{wt(`wrapped.source.${top.key}`)}</div>
               <div className="wr-sources-share">{wt('wrapped.sourcesShare', { pct: pct(top.count) })}</div>
             </div>
             <ol className="wr-sources-list">
@@ -609,7 +609,7 @@ export function WrappedPage({ channel }: { channel: string }) {
             <span className="wr-eyebrow">{wt('wrapped.timelineTitle')}</span>
             {mp && peakMonth && (
               <div className="wr-timeline-peak">
-                <div className="wr-timeline-month wr-rough">{mp.name}</div>
+                <div className="wr-timeline-month">{mp.name}</div>
                 <div className="wr-timeline-count">
                   {popCount('wrapped.requestersCount', peakMonth.count)}
                   <span className="wr-timeline-year">{mp.year}</span>
@@ -679,7 +679,7 @@ export function WrappedPage({ channel }: { channel: string }) {
             ) : (
               <ClawMarks className="wr-highlight-claw" />
             )}
-            <h3 className="wr-highlight-title wr-rough">{h.title}</h3>
+            <h3 className="wr-highlight-title">{h.title}</h3>
             <p className="wr-lore wr-highlight-text">{h.text}</p>
           </div>
         ),
@@ -691,7 +691,7 @@ export function WrappedPage({ channel }: { channel: string }) {
       render: () => (
         <div className="wr-poster wr-persona">
           <span className="wr-eyebrow">{wt('wrapped.personaTitle')}</span>
-          <h2 className="wr-persona-title wr-rough">{narrative.personaTitle}</h2>
+          <h2 className="wr-persona-title">{narrative.personaTitle}</h2>
           <p className="wr-lore wr-persona-text">{narrative.personaText}</p>
         </div>
       ),
@@ -703,7 +703,7 @@ export function WrappedPage({ channel }: { channel: string }) {
         <div className="wr-poster wr-finale">
           <ClawMarks className="wr-emblem" />
           <span className="wr-eyebrow">{wt('wrapped.superlativeTitle')}</span>
-          <h2 className="wr-finale-title wr-rough">{narrative.superlative.title}</h2>
+          <h2 className="wr-finale-title">{narrative.superlative.title}</h2>
           <p className="wr-lore wr-finale-text">{narrative.superlative.text}</p>
           <div className="wrapped-finale-actions" ref={finaleShareRef}>
             <button className="wrapped-share-btn" onClick={(e) => { e.stopPropagation(); setShareOpenFinale((v) => !v); }}>
@@ -761,7 +761,6 @@ export function WrappedPage({ channel }: { channel: string }) {
 
   return (
     <div className="wrapped-root">
-      <RoughFilter />
       <div className="wrapped-fog" aria-hidden="true" />
       <ReachingLimbs side="left" />
       <ReachingLimbs side="right" />

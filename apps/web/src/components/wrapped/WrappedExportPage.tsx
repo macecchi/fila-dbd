@@ -67,7 +67,7 @@ const PALETTE = {
   steel: '#8ea6b8',
 };
 const CARVED = '"Oswald", "Arial Narrow", sans-serif';
-const LORE = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
+const LORE = '"DM Sans", "DM Sans Fallback", -apple-system, sans-serif';
 
 // --- Per-frame draw caches -------------------------------------------------
 // drawScene runs at up to 60fps for ~28s. Text metrics (measureText) and
@@ -622,6 +622,7 @@ export function WrappedExportPage({ channel }: { channel: string }) {
           document.fonts.load('700 100px "Oswald"'),
           document.fonts.load('600 40px "Oswald"'),
           document.fonts.load('500 40px "Oswald"'),
+          document.fonts.load('italic 400 40px "DM Sans"'),
         ]);
         await document.fonts.ready;
       } catch { /* best effort — canvas falls back to the system font */ }

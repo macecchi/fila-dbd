@@ -31,23 +31,6 @@ export function ReachingLimbs({ side }: { side: 'left' | 'right' }) {
 }
 
 /**
- * The filter that roughens the big type (`filter: url(#wr-rough)`): the glyph edges are
- * displaced by noise, so the lettering looks worn instead of freshly rendered.
- */
-export function RoughFilter() {
-  return (
-    <svg className="wr-defs" width="0" height="0" aria-hidden="true">
-      <defs>
-        <filter id="wr-rough" x="-5%" y="-10%" width="110%" height="120%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.04 0.35" numOctaves="2" seed="7" result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-      </defs>
-    </svg>
-  );
-}
-
-/**
  * Killer vs survivor split as a dial: the red arc is the killers' share, and the needle
  * sweeps once from the top and stops where the two sides meet.
  */

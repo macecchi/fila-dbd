@@ -38,6 +38,9 @@ These read as generic or machine-made. Each was built once and rejected.
 - **No money on the Wrapped.** No donation totals, no top donors, no amounts. Streamers
   track that in their donation platform; a second number that can disagree only confuses,
   and they would not share it anyway.
+- **No distressed type, no second serif.** The big type was once roughened by an SVG
+  displacement filter (`#wr-rough`) and the AI lines set in a journal serif; both were
+  dropped as costume. Oswald stays clean, and the lore lines use the app's own sans.
 - **No fake texture props.** Paper, tape, pins, coffee rings, polaroid frames: decoration
   pretending to be an object. Texture here is grain and light, applied to the page itself.
 
@@ -51,10 +54,11 @@ The trial, not a dashboard. Source of truth: the header of `styles/wrapped.css`.
 - **Page**: near-black (`--w-void`), fine grain, lit from below in blood red. One accent
   colour, `--w-blood`. `--w-steel` exists only to tell survivors from killers.
 - **Type**, three voices:
-  - *Carved*: Oswald 600 to 700, uppercase, edges roughened by the `#wr-rough` SVG filter.
+  - *Carved*: Oswald 600 to 700, uppercase, clean edges.
     Titles and big numbers only. Never on small text: it turns to mush.
   - *Label*: Oswald 500, small, tracked out. Eyebrows, units, buttons.
-  - *Lore*: serif italic, for the lines the AI wrote, with a thin rule on the left.
+  - *Lore*: the app's sans (DM Sans) in italic, for the lines the AI wrote, with a thin rule
+    on the left.
 - **Structure is hairlines and rows**, like a ledger: 1px `--w-faint` rules, values right
   aligned, a thin bar under a row when a quantity needs comparing. Frames are hard-cut
   (`--w-cut` clip-path), never rounded.

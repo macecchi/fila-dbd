@@ -3,9 +3,9 @@
    The look is the trial, not a dashboard: a black, grainy page lit from below in blood
    red, worn condensed lettering, hard-cut frames instead of rounded cards, and one accent
    colour. Three voices:
-     CARVED   Oswald 600–700, uppercase, roughened by the #wr-rough filter (marks.tsx)
+     CARVED   Oswald 600–700, uppercase
      LABEL    Oswald 500, tracked out, small — eyebrows, units, buttons
-     LORE     serif italic — the AI-written lines, like a page of someone's journal
+     LORE     the app's sans, italic — the AI-written lines
    Ranks I–V carry a rarity tint (red → purple → green → yellow → brown).
 
    Every drawn mark (claw slashes, reaching limbs, the dial) is original SVG. The page
@@ -41,7 +41,6 @@
   --rar-4: #c2a13f;
   --rar-5: #8a6a4c;
   --w-carved: 'Oswald', 'Arial Narrow', 'DM Sans', sans-serif;
-  --w-lore: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
   --w-cut: polygon(0.7em 0, 100% 0, 100% calc(100% - 0.7em), calc(100% - 0.7em) 100%, 0 100%, 0 0.7em);
 
   position: fixed;
@@ -54,8 +53,6 @@
   -webkit-user-select: none;
   font-variant-numeric: tabular-nums;
 }
-
-.wr-defs { position: absolute; }
 
 /* --- Backdrop: fog, the red glow from below, grain --- */
 
@@ -221,9 +218,6 @@
   from { opacity: 0; transform: translateY(0.9em); }
 }
 
-/* CARVED */
-.wr-rough { filter: url(#wr-rough); }
-
 /* LABEL */
 .wr-eyebrow {
   display: flex;
@@ -248,7 +242,6 @@
 
 /* LORE */
 .wr-lore {
-  font-family: var(--w-lore);
   font-style: italic;
   font-size: 1.12em;
   line-height: 1.5;
@@ -306,7 +299,6 @@
   letter-spacing: -0.01em;
   color: var(--w-blood);
   text-shadow: 0.03em 0.04em 0 var(--w-blood-deep), 0 0 0.6em rgba(196, 22, 28, 0.35);
-  filter: url(#wr-rough);
 }
 
 /* --- Frame: a portrait behind a hard-cut window --- */
@@ -996,7 +988,6 @@
 
 .wr-note-text {
   margin: 0.25em 0 0;
-  font-family: var(--w-lore);
   font-style: italic;
   font-size: 1.02em;
   line-height: 1.4;
@@ -1110,7 +1101,6 @@
   border: 1px solid rgba(220, 213, 198, 0.18);
   border-radius: 0;
   color: var(--w-bone);
-  font-family: var(--w-lore);
   /* 16px at least, or iOS zooms the page on focus. */
   font-size: max(16px, 0.95em);
   line-height: 1.35;
@@ -1139,7 +1129,6 @@
 
 .wr-feedback-hint {
   margin: 0;
-  font-family: var(--w-lore);
   font-style: italic;
   font-size: 0.82em;
   color: var(--w-dim);
@@ -1357,12 +1346,10 @@
   line-height: 1.05;
   text-transform: uppercase;
   text-wrap: balance;
-  filter: url(#wr-rough);
 }
 
 .wrapped-caption {
   margin: 0;
-  font-family: var(--w-lore);
   font-style: italic;
   font-size: 1.08em;
   line-height: 1.5;
