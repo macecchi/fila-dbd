@@ -374,6 +374,11 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
   (`avatar_url`, `banner_url`), `version` (bumped by every write, what polls compare),
   `closed_by_owner`, and the `owner_seen_at` / `irc_live_at` heartbeats (epoch ms). The old
   `status` column is no longer written; status is derived (`roomStatus`).
+  `featured` (default 1) is the streamer's "Feature on the home page" switch (Settings →
+  Behavior): `/rooms/active` skips rooms with `featured = 0`, `/rooms/search` still finds
+  them. On the wire it rides the sources as `featuredOnHome`, but it is its own column, not a
+  key in `sources_config`: an older client's `PUT /sources` sends the whole object without it,
+  so an edit that doesn't name it leaves it as it is.
 - `requests` table — one row per request with `position` for ordering. Positions are rewritten
   for the whole pending queue in one statement from a JSON array of ids (`writeOrder`, via
   `json_each`), so queue length never hits the bound-param limit.

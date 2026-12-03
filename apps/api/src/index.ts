@@ -697,6 +697,8 @@ app.get("/rooms/active", async (c) => {
   // 7-day window: rooms past it fall off the landing page entirely; rooms inside
   // it but with a closed queue and no pending requests feed the `recent` strip.
   // "Open" here is only a hint for the ordering; the status itself is derived below.
+  // A streamer who turned off "Feature on the home page" (`featured = 0`) is left out of
+  // both lists; search (`/rooms/search`) still finds them by name.
   const seenSince = Date.now() - PRESENCE_TTL_MS;
   const { results } = await c.env.DB.prepare(
     `SELECT r.id, r.channel_login, r.display_name, r.avatar_url, r.banner_url,
@@ -706,7 +708,7 @@ app.get("/rooms/active", async (c) => {
             r.updated_at
      FROM rooms r
      LEFT JOIN requests req ON req.room_id = r.id AND req.deleted_at IS NULL
-     WHERE r.updated_at > datetime('now', '-7 days')
+     WHERE r.updated_at > datetime('now', '-7 days') AND r.featured = 1
      GROUP BY r.id
      ORDER BY CASE WHEN r.closed_by_owner = 0 AND r.owner_seen_at > ? THEN 0 ELSE 1 END,
               SUM(CASE WHEN req.done = 0 AND COALESCE(req.type, '') != 'none' THEN 1 ELSE 0 END) DESC,

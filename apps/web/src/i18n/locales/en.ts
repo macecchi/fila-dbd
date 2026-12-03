@@ -115,6 +115,8 @@ const en: TranslationKeys = {
   'settings.order.prioritizeDonationsDesc': 'Sort higher donation values first.',
   'chatConfirm.toggle': 'Confirm requests in chat',
   'chatConfirm.toggleDesc': '@FilaDBD replies in chat when a request lands.',
+  'featuredOnHome.toggle': 'Feature on the home page',
+  'featuredOnHome.toggleDesc': 'Your channel can be featured on the Fila DBD home page.',
   'liveNotif.toggle': 'Live notifications',
   'liveNotif.toggleDesc': 'Remind me to open the queue when I go live.',
   'liveNotif.blocked': 'Notifications are blocked for this site. Allow them in your browser settings to turn this on.',
@@ -299,6 +301,7 @@ const en: TranslationKeys = {
 
   // What's new
   'whatsNew.title': "✨ What's new",
+  'whatsNew.featuredOnHome': 'New option in Settings → Behavior: choose whether your channel is featured on the Fila DBD home page.',
   'whatsNew.wrapped': 'Wrapped: a recap of your queue with the most requested characters, your top requesters and highlights from your community. Open it from the menu.',
 
   // Push notifications

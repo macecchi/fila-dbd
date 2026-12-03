@@ -79,6 +79,7 @@ interface RoomRow {
   closed_by_owner: number;
   owner_seen_at: number | null;
   irc_live_at: number | null;
+  featured: number;
 }
 
 export interface PresenceRow {
@@ -132,7 +133,7 @@ export function rowToRequest(r: Record<string, unknown>, roomId: string): Serial
 
 async function loadRoom(db: D1Database, roomId: string): Promise<RoomRow | null> {
   return db.prepare(
-    `SELECT id, channel_login, display_name, avatar_url, sources_config, version, closed_by_owner, owner_seen_at, irc_live_at
+    `SELECT id, channel_login, display_name, avatar_url, sources_config, version, closed_by_owner, owner_seen_at, irc_live_at, featured
      FROM rooms WHERE id = ?`
   ).bind(roomId).first<RoomRow>();
 }
@@ -157,7 +158,10 @@ async function loadQueue(db: D1Database, roomId: string, now: number): Promise<S
 }
 
 function roomSources(row: RoomRow | null): SourcesSettings {
-  return normalizeSourcesSettings(row?.sources_config ? JSON.parse(row.sources_config) : null);
+  return {
+    ...normalizeSourcesSettings(row?.sources_config ? JSON.parse(row.sources_config) : null),
+    featuredOnHome: row ? row.featured !== 0 : true,
+  };
 }
 
 function ensureRoom(db: D1Database, roomId: string, user?: JwtPayload | null) {
@@ -557,11 +561,14 @@ export async function applyOp(
       return { version, messages: [msg] };
     }
     case "update-sources": {
-      const normalized = normalizeSourcesSettings(msg.sources);
+      // `featuredOnHome` lives in its own column; an edit that doesn't name it (an older
+      // client) leaves it as it is.
+      const { featuredOnHome, ...normalized } = normalizeSourcesSettings(msg.sources);
+      const featured = featuredOnHome ?? sources.featuredOnHome ?? true;
       const version = await commit([
-        db.prepare("UPDATE rooms SET sources_config = ? WHERE id = ?").bind(JSON.stringify(normalized), roomId),
+        db.prepare("UPDATE rooms SET sources_config = ?, featured = ? WHERE id = ?").bind(JSON.stringify(normalized), featured ? 1 : 0, roomId),
       ]);
-      return { version, messages: [{ type: "update-sources", sources: normalized }] };
+      return { version, messages: [{ type: "update-sources", sources: { ...normalized, featuredOnHome: featured } }] };
     }
     case "irc-status": {
       // A window that lost chat doesn't clear the heartbeat: another window may still be

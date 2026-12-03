@@ -64,6 +64,8 @@ Enable/disable each source individually at any time:
 
 Drag the priority pills to define the order in which new requests enter the queue.
 
+Under **Behavior**, **Feature on the home page** (on by default) controls whether your channel can show up among the featured channels on the Fila DBD home page. Turned off, viewers still find it by searching its name.
+
 ---
 
 ## Installation
@@ -318,3 +320,5 @@ Ative/desative cada fonte individualmente e a qualquer momento:
 - **Resubs**: mensagens de reinscrição
 
 Arraste os pills de prioridade para definir ordem que os novos pedidos entram na fila.
+
+Em **Comportamento**, **Destacar na página inicial** (ligado por padrão) define se seu canal pode aparecer entre os canais em destaque na página inicial do Fila DBD. Desligado, o público ainda encontra o canal pela busca.
