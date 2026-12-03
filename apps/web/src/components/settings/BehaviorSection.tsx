@@ -10,7 +10,7 @@ import { Toggle } from './Toggle';
 export function BehaviorSection() {
   const { t } = useTranslation();
   const { useSources, canEditQueue } = useChannel();
-  const { hideNonRequests, confirmInChat, setHideNonRequests, setConfirmInChat } = useSources();
+  const { hideNonRequests, confirmInChat, featuredOnHome, setHideNonRequests, setConfirmInChat, setFeaturedOnHome } = useSources();
   const readOnly = !canEditQueue;
 
   // Per-browser preference (not synced sources state): the localStorage opt-out
@@ -113,6 +113,18 @@ export function BehaviorSection() {
           checked={confirmInChat}
           onClick={() => void handleConfirmInChatClick()}
           disabled={readOnly || togglePending}
+        />
+      </div>
+
+      <div className="behavior-row">
+        <div className="behavior-row-label">
+          <div className="behavior-row-title">{t('featuredOnHome.toggle')}</div>
+          <div className="behavior-row-desc">{t('featuredOnHome.toggleDesc')}</div>
+        </div>
+        <Toggle
+          checked={featuredOnHome}
+          onClick={() => !readOnly && setFeaturedOnHome(!featuredOnHome)}
+          disabled={readOnly}
         />
       </div>
 

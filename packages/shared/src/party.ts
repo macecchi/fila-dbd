@@ -23,6 +23,11 @@ export interface SourcesSettings {
   recoveryVodOffset?: number;
   prioritizeTiers?: boolean;
   prioritizeDonations?: boolean;
+  /**
+   * Whether the channel may be featured on the landing page. Stored in its own column
+   * (`rooms.featured`), not in `sources_config`; absent from an edit = left as it is.
+   */
+  featuredOnHome?: boolean;
 }
 
 export type ChannelStatus = 'offline' | 'online' | 'live';
@@ -150,6 +155,10 @@ export function normalizeSourcesSettings(sources: any): SourcesSettings {
     } : undefined,
     recoveryVodId: sources.recoveryVodId,
     recoveryVodOffset: sources.recoveryVodOffset,
+    // Kept absent when absent: an edit without it must not change the stored value.
+    ...(sources.featuredOnHome === undefined ? {} : {
+      featuredOnHome: !(sources.featuredOnHome === false || sources.featuredOnHome === 0 || sources.featuredOnHome === 'false'),
+    }),
   };
 }
 

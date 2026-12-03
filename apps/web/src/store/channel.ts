@@ -228,6 +228,7 @@ interface SourcesStore {
   minDonation: number;
   hideNonRequests: boolean;
   confirmInChat: boolean;
+  featuredOnHome: boolean;
   extrasConfig: RoomExtras;
   prioritizeTiers: boolean;
   prioritizeDonations: boolean;
@@ -242,6 +243,7 @@ interface SourcesStore {
   setMinDonation: (min: number) => void;
   setHideNonRequests: (hide: boolean) => void;
   setConfirmInChat: (confirm: boolean) => void;
+  setFeaturedOnHome: (featured: boolean) => void;
   setExtrasConfig: (extrasConfig: RoomExtras) => void;
   setPrioritizeTiers: (prioritize: boolean) => void;
   setPrioritizeDonations: (prioritize: boolean) => void;
@@ -265,6 +267,7 @@ export const SOURCES_DEFAULTS = {
   minDonation: 5,
   hideNonRequests: true,
   confirmInChat: false,
+  featuredOnHome: true,
   prioritizeTiers: false,
   prioritizeDonations: false,
   extrasConfig: DEFAULT_EXTRAS_CONFIG,
@@ -291,6 +294,7 @@ export function createSourcesStore(
         minDonation: SOURCES_DEFAULTS.minDonation,
         hideNonRequests: SOURCES_DEFAULTS.hideNonRequests,
         confirmInChat: SOURCES_DEFAULTS.confirmInChat,
+        featuredOnHome: SOURCES_DEFAULTS.featuredOnHome,
         extrasConfig: SOURCES_DEFAULTS.extrasConfig,
         prioritizeTiers: SOURCES_DEFAULTS.prioritizeTiers,
         prioritizeDonations: SOURCES_DEFAULTS.prioritizeDonations,
@@ -330,6 +334,10 @@ export function createSourcesStore(
           set({ confirmInChat });
           maybeBroadcast(get);
         },
+        setFeaturedOnHome: (featuredOnHome) => {
+          set({ featuredOnHome });
+          maybeBroadcast(get);
+        },
         setExtrasConfig: (extrasConfig) => {
           set({ extrasConfig });
           maybeBroadcast(get);
@@ -358,6 +366,7 @@ export function createSourcesStore(
               minDonation: sources.minDonation,
               hideNonRequests: sources.hideNonRequests,
               confirmInChat: sources.confirmInChat,
+              featuredOnHome: sources.featuredOnHome ?? true,
               prioritizeTiers: sources.prioritizeTiers,
               prioritizeDonations: sources.prioritizeDonations,
               recoveryVodId: sources.recoveryVodId,

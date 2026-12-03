@@ -113,6 +113,8 @@ const ptBR = {
   'settings.order.prioritizeDonationsDesc': 'Ordena valores de doações maiores primeiro.',
   'chatConfirm.toggle': 'Confirmar pedidos no chat',
   'chatConfirm.toggleDesc': '@FilaDBD responde no chat quando um pedido chega.',
+  'featuredOnHome.toggle': 'Destacar na página inicial',
+  'featuredOnHome.toggleDesc': 'Seu canal pode aparecer em destaque na página inicial do Fila DBD.',
   'liveNotif.toggle': 'Notificações de live',
   'liveNotif.toggleDesc': 'Lembrar da fila ao abrir uma live.',
   'liveNotif.blocked': 'As notificações estão bloqueadas. Libere nas configurações do navegador para ativar.',
@@ -297,6 +299,7 @@ const ptBR = {
 
   // What's new
   'whatsNew.title': '✨ Novidades',
+  'whatsNew.featuredOnHome': 'Nova opção em Configurações → Comportamento: escolha se seu canal aparece em destaque na página inicial do Fila DBD.',
   'whatsNew.wrapped': 'Retrospectiva: um recap da sua fila com os personagens mais pedidos, quem mais pediu e destaques da sua comunidade. Abra pelo menu.',
 
   // Push notifications

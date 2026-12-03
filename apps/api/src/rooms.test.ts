@@ -466,3 +466,31 @@ describe('identification', () => {
     expect(await queue()).toEqual([]);
   });
 });
+
+describe('featured on the home page', () => {
+  async function active() {
+    const res = await app.fetch(new Request('http://x/rooms/active'), env, ctx());
+    return (await res.json() as { rooms: { id: string }[] }).rooms.map((r) => r.id);
+  }
+
+  it('features a room by default, and leaves it out once the streamer opts out', async () => {
+    await op({ type: 'add-request', request: req() });
+    expect((await state()).body.sources.featuredOnHome).toBe(true);
+    expect(await active()).toEqual([ROOM]);
+
+    const { body } = await op({ type: 'update-sources', sources: { minDonation: 5, featuredOnHome: false } as never });
+    expect((body.messages[0] as { sources: { featuredOnHome: boolean } }).sources.featuredOnHome).toBe(false);
+    expect((await state()).body.sources.featuredOnHome).toBe(false);
+    (env.CACHE as ReturnType<typeof kv>).delete('rooms_active_v3');
+    expect(await active()).toEqual([]);
+  });
+
+  it("keeps the choice when an older client's edit doesn't name it", async () => {
+    await op({ type: 'update-sources', sources: { minDonation: 5, featuredOnHome: false } as never });
+    const { body } = await op({ type: 'update-sources', sources: { minDonation: 10 } as never });
+    expect((body.messages[0] as { sources: { featuredOnHome: boolean } }).sources.featuredOnHome).toBe(false);
+    const { body: s } = await state();
+    expect(s.sources.minDonation).toBe(10);
+    expect(s.sources.featuredOnHome).toBe(false);
+  });
+});
