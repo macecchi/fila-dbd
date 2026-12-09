@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../i18n';
-import { useChannel } from '../store';
+import { useAuth, useChannel } from '../store';
 import { navigate } from '../utils/helpers';
 import { CURRENT_WRAPPED_EDITION, wrappedEditionLabel } from '@filadbd/shared';
 import { AppEmblem } from './wrapped/marks';
@@ -12,6 +12,7 @@ import { API_URL } from '../config';
 // to know whether this edition was generated, via the public endpoint (a
 // single-row PK lookup, cheap enough to ask on every mount). The check is
 // deferred so it never competes with the queue's first paint.
+// For the owner it also starts the generation in the background.
 export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: boolean }) {
   const { t, locale } = useTranslation();
   const { useChannelInfo } = useChannel();
@@ -43,6 +44,31 @@ export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: 
     }, 1500);
     return () => { cancelled = true; clearTimeout(id); };
   }, [channel, edition.id]);
+
+  const getAccessToken = useAuth((s) => s.getAccessToken);
+  const autoStarted = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    if (!isOwner || generated !== false || dismissed || autoStarted.current) return;
+    autoStarted.current = true;
+    (async () => {
+      const token = await getAccessToken();
+      if (!token) return;
+      try {
+        const res = await fetch(`${API_URL}/api/wrapped/${edition.id}/generate`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            language: locale === 'en' ? 'en' : 'pt-BR',
+            ...(import.meta.env.DEV && { channel: channel.toLowerCase() }),
+          }),
+          signal: AbortSignal.timeout(120_000),
+        });
+        if (res.ok && mounted.current) setGenerated(true);
+      } catch { /* the page offers the button */ }
+    })();
+  }, [isOwner, generated, dismissed, getAccessToken, edition.id, locale, channel]);
 
   if (dismissed || generated === null) return null;
   // A viewer is only told about a retrospective that exists: one they can't watch

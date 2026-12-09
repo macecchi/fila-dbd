@@ -301,6 +301,7 @@ const en: TranslationKeys = {
 
   // What's new
   'whatsNew.title': "✨ What's new",
+  'whatsNew.wrappedAuto': 'Your Wrapped is now prepared on its own as soon as its banner shows above your queue, so it is ready when you click.',
   'whatsNew.featuredOnHome': 'New option in Settings → Behavior: choose whether your channel is featured on the Fila DBD home page.',
   'whatsNew.wrapped': 'Wrapped: a recap of your queue with the most requested characters, your top requesters and highlights from your community. Open it from the menu.',
 

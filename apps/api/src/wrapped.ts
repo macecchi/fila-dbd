@@ -10,13 +10,16 @@ import { errorMessage, log } from './log';
 
 // Quality-first single model for the narrative: it runs at most 5x/day per
 // room, so unlike the high-volume extraction path it's worth paying for the
-// strongest flash model rather than degrading to a weaker fallback. It gets
-// one retry on transient errors (429/5xx) or a timeout.
+// strongest flash model rather than degrading to a weaker fallback.
+// The schema goes as `responseJsonSchema`: the legacy `responseSchema` ignores
+// `maxLength`, and without the caps the model loops inside a string until the token cap.
 const NARRATIVE_MODEL = 'gemini-3.6-flash';
 const NARRATIVE_ATTEMPTS = 2;
 const RETRIABLE_CODES = [429, 500, 502, 503, 504];
-const RETRY_DELAY_MS = 2000;
-const ATTEMPT_TIMEOUT_MS = 25_000;
+const RETRY_DELAY_MS = 1000;
+const ATTEMPT_TIMEOUT_MS = 45_000;
+const NARRATIVE_MAX_OUTPUT_TOKENS = 8000;
+const NARRATIVE_LIMITS = { title: 80, text: 280, short: 60 } as const;
 
 // The narrative is the heart of the retrospective — if every model fails, the
 // generation fails (nothing is stored) rather than caching a generic recap.
@@ -321,7 +324,7 @@ Retorne APENAS JSON:
 }
 
 // One narrative attempt against one model. Returns the parsed narrative, or
-// throws — { retriable: true } errors mean "same model may still work".
+// throws — { fatal: true } errors mean another call would fail the same way.
 async function narrativeAttempt(
   model: string,
   prompt: string,
@@ -338,57 +341,57 @@ async function narrativeAttempt(
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          // Generous: 3.6-flash is a thinking model and its thought tokens
-          // count toward this limit — too tight a cap truncates the JSON.
-          maxOutputTokens: 8000,
+          maxOutputTokens: NARRATIVE_MAX_OUTPUT_TOKENS,
           temperature: 1.0,
           responseMimeType: 'application/json',
-          responseSchema: {
+          responseJsonSchema: {
             type: 'object',
             properties: {
-              personaTitle: { type: 'string' },
-              personaText: { type: 'string' },
-              intro: { type: 'string' },
+              personaTitle: { type: 'string', maxLength: NARRATIVE_LIMITS.title },
+              personaText: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+              intro: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
               captions: {
                 type: 'object',
                 properties: {
-                  totals: { type: 'string' },
-                  topKiller: { type: 'string' },
-                  topSurvivor: { type: 'string' },
-                  ratio: { type: 'string' },
-                  requesters: { type: 'string' },
-                  sources: { type: 'string' },
-                  timeline: { type: 'string' },
-                  builds: { type: 'string' },
+                  totals: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  topKiller: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  topSurvivor: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  ratio: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  requesters: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  sources: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  timeline: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  builds: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
                 },
               },
-              buildThemes: { type: 'array', items: { type: 'string' } },
+              buildThemes: { type: 'array', maxItems: 3, items: { type: 'string', maxLength: BUILD_THEME_MAX } },
               highlights: {
                 type: 'array',
+                maxItems: 3,
                 items: {
                   type: 'object',
                   properties: {
-                    title: { type: 'string' },
-                    text: { type: 'string' },
-                    character: { type: 'string' },
+                    title: { type: 'string', maxLength: NARRATIVE_LIMITS.title },
+                    text: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                    character: { type: 'string', maxLength: NARRATIVE_LIMITS.short },
                   },
                   required: ['title', 'text'],
                 },
               },
               funniestNames: {
                 type: 'array',
+                maxItems: 4,
                 items: {
                   type: 'object',
                   properties: {
-                    name: { type: 'string' },
-                    comment: { type: 'string' },
+                    name: { type: 'string', maxLength: NARRATIVE_LIMITS.short },
+                    comment: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
                   },
                   required: ['name', 'comment'],
                 },
               },
               superlative: {
                 type: 'object',
-                properties: { title: { type: 'string' }, text: { type: 'string' } },
+                properties: { title: { type: 'string', maxLength: NARRATIVE_LIMITS.title }, text: { type: 'string', maxLength: NARRATIVE_LIMITS.text } },
                 required: ['title', 'text'],
               },
             },
@@ -403,15 +406,16 @@ async function narrativeAttempt(
     const err = await res.json().catch(() => ({}));
     const msg = (err as any).error?.message || `HTTP ${res.status}`;
     throw Object.assign(new Error(`${model}: ${res.status} ${msg}`), {
-      retriable: RETRIABLE_CODES.includes(res.status),
+      fatal: !RETRIABLE_CODES.includes(res.status),
     });
   }
 
   const data = (await res.json()) as any;
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw Object.assign(new Error(`${model}: empty response`), { retriable: true });
-
-  const parsed = JSON.parse(text) as WrappedNarrative; // throws → not retriable on this attempt
+  const candidate = data.candidates?.[0];
+  const text = candidate?.content?.parts?.[0]?.text;
+  if (!text) throw new Error(`${model}: empty response (${candidate?.finishReason ?? data.promptFeedback?.blockReason ?? 'no candidate'})`);
+  if (candidate.finishReason === 'MAX_TOKENS') throw new Error(`${model}: hit the token cap`);
+  const parsed = JSON.parse(text) as WrappedNarrative;
   // Cap highlights defensively — the UI renders each as its own slide.
   parsed.highlights = (parsed.highlights ?? []).slice(0, 3);
   // Only keep funniest-name picks that actually exist in the community (no
@@ -463,13 +467,16 @@ export async function generateWrappedNarrative(
   const withBuilds = hasBuildsSlide(stats) && buildTexts.length > 0;
 
   for (let attempt = 0; attempt < NARRATIVE_ATTEMPTS; attempt++) {
+    const started = Date.now();
     try {
       const narrative = await narrativeAttempt(NARRATIVE_MODEL, prompt, requesterNames, withBuilds, apiKey);
       return { narrative, model: NARRATIVE_MODEL };
     } catch (e: any) {
-      const hasRetry = attempt < NARRATIVE_ATTEMPTS - 1 && (e?.retriable || e?.name === 'TimeoutError');
+      const hasRetry = attempt < NARRATIVE_ATTEMPTS - 1 && !e?.fatal && e?.name !== 'TimeoutError';
       // The streamer sees "try again" and can; a failed narrative never pages.
-      log.warn(roomId, `[wrapped] narrative attempt ${attempt + 1} failed: ${errorMessage(e)}`, { model: NARRATIVE_MODEL });
+      log.warn(roomId, `[wrapped] narrative attempt ${attempt + 1} failed: ${errorMessage(e)}`, {
+        model: NARRATIVE_MODEL, durationMs: Date.now() - started,
+      });
       if (!hasRetry) break;
       await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
     }

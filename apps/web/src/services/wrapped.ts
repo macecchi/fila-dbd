@@ -6,7 +6,7 @@ import { API_URL } from '../config';
 
 export class WrappedError extends Error {
   constructor(
-    public code: 'not_generated' | 'not_enough_data' | 'daily_limit_exceeded' | 'failed',
+    public code: 'not_generated' | 'not_enough_data' | 'failed',
     public detail?: { totalRequests?: number; minRequests?: number }
   ) {
     super(code);
@@ -19,7 +19,6 @@ async function parseWrapped(res: Response): Promise<WrappedPayload> {
     const body = await res.json().catch(() => ({})) as { totalRequests?: number; minRequests?: number };
     throw new WrappedError('not_enough_data', body);
   }
-  if (res.status === 429) throw new WrappedError('daily_limit_exceeded');
   if (!res.ok) throw new WrappedError('failed');
   const data = await res.json() as { wrapped: WrappedPayload };
   return data.wrapped;
@@ -39,7 +38,9 @@ const devChannel = (channel: string): string | undefined =>
 
 // `language` is baked into the payload — the whole retrospective (narrative
 // and UI labels) renders in it, for every viewer.
-export async function generateWrapped(edition: string, language: WrappedLanguage, channel: string): Promise<WrappedPayload> {
+export async function generateWrapped(
+  edition: string, language: WrappedLanguage, channel: string
+): Promise<WrappedPayload> {
   const token = await useAuth.getState().getAccessToken();
   if (!token) throw new WrappedError('failed');
   let res: Response;
@@ -48,8 +49,6 @@ export async function generateWrapped(edition: string, language: WrappedLanguage
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ language, channel: devChannel(channel) }),
-      // The generation call is slow (LLM); bound the wait past the server's
-      // worst case so the UI shows "try again" instead of spinning for minutes.
       signal: AbortSignal.timeout(120_000),
     });
   } catch {

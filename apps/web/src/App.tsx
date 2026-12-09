@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from 'react';
-import { createPortal } from 'react-dom';
 import { ChannelHeader } from './components/ChannelHeader';
+import { AppToaster } from './components/AppToaster';
 import { WrappedBanner } from './components/WrappedBanner';
 import { HeaderMenu } from './components/HeaderMenu';
 import { CharacterRequestList } from './components/CharacterRequestList';
@@ -12,7 +12,6 @@ import { SourcesBadges } from './components/SourcesBadges';
 import { SettingsPanel } from './components/SettingsPanel';
 import { Panel, PanelHeader } from './components/Panel';
 import { SyncSweep } from './components/SyncSweep';
-import { Toaster } from 'sonner';
 import { useWhatsNew } from './hooks/useWhatsNew';
 import { useRequestToasts } from './hooks/useRequestToasts';
 import { useQueueStatus } from './hooks/useQueueStatus';
@@ -101,23 +100,9 @@ function readSidebarHidden() {
   }
 }
 
-/** A layer next to <body>, not inside it: on mobile `body` carries the `.scroll-mask`
- *  fade, and a mask applies to every descendant, fixed ones included, so the toasts at
- *  the bottom faded out with the page. (Portaling into <html> itself doesn't work:
- *  React 19 redirects that to <body>.) */
-function useToastLayer() {
-  const [layer] = useState(() => document.createElement('div'));
-  useLayoutEffect(() => {
-    document.documentElement.appendChild(layer);
-    return () => layer.remove();
-  }, [layer]);
-  return layer;
-}
-
 function ChannelApp() {
   const { t, locale, setLocale } = useTranslation();
   const { channel, useRequests, useSources, useChannelInfo, canEditQueue } = useChannel();
-  const toastLayer = useToastLayer();
   const requests = useRequests((s) => s.requests);
   const update = useRequests((s) => s.update);
   const setAll = useRequests((s) => s.setAll);
@@ -479,25 +464,7 @@ function ChannelApp() {
         )}
         {(import.meta.env.DEV || isDebugMode()) && <DebugDevTools />}
       </Suspense>
-      {createPortal(<Toaster
-        theme="dark"
-        position="bottom-center"
-        closeButton
-        toastOptions={{
-          style: {
-            // Near-opaque instead of a 0.9 fill over a 12px backdrop blur: behind 90%
-            // cover the blur was barely visible, but every new-request toast made the
-            // compositor re-blur what sat under it for as long as it animated.
-            background: 'rgba(30, 30, 30, 0.95)',
-            border: '1px solid var(--border)',
-            borderRadius: '8px',
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
-            color: 'var(--text)',
-            fontFamily: "'DM Sans', 'DM Sans Fallback', sans-serif",
-            fontSize: '0.85rem',
-          },
-        }}
-      />, toastLayer)}
+      <AppToaster />
     </>
   );
 }

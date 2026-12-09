@@ -7,12 +7,14 @@ import { navigate } from '../../utils/helpers';
 import { getCharacterPortrait, getCharacterPortraitLarge, tryLocalMatch } from '../../data/characters';
 import { CURRENT_WRAPPED_EDITION, WRAPPED_MIN_BUILDS, getWrappedEdition, type WrappedPayload, type WrappedLanguage, type WrappedFeedback } from '@filadbd/shared';
 import { fetchPublicWrapped, generateWrapped, fetchWrappedFeedback, saveWrappedFeedback, WrappedError } from '../../services/wrapped';
+import { AppToaster } from '../AppToaster';
 import { track } from '../../services/analytics';
 import { AppEmblem, ReachingLimbs, SplitDial } from './marks';
 import { PRODUCTION_HOST } from '../../services/oauthRelay';
 import '../../styles/wrapped.css';
 
 const base = import.meta.env.BASE_URL;
+const WRAPPED_TOASTS = ['wrapped-feedback', 'wrapped-copied'] as const;
 
 function Thumb({ down }: { down?: boolean }) {
   return (
@@ -47,7 +49,7 @@ function FeedbackVote({ wt, channel, edition }: { wt: (key: any) => string; chan
       track('fila_wrapped_feedback', { channel: channel.toLowerCase(), vote: next });
     } catch {
       setVote(previous);
-      toast.error(wt('wrapped.feedbackFailed'));
+      toast.error(wt('wrapped.feedbackFailed'), { id: WRAPPED_TOASTS[0] });
     }
   };
 
@@ -158,7 +160,7 @@ function SharePopover({
 type PageState =
   | { phase: 'loading' }
   | { phase: 'not-generated' }
-  | { phase: 'generate-cta' }
+  | { phase: 'generate-cta'; failed?: boolean }
   | { phase: 'generating' }
   | { phase: 'not-enough-data'; total: number; min: number }
   | { phase: 'error' }
@@ -304,6 +306,34 @@ export function WrappedPage({ channel }: { channel: string }) {
     [pageLang]
   );
 
+  const runGeneration = useCallback(async (
+    start: () => Promise<WrappedPayload>, signal: AbortSignal
+  ) => {
+    setState({ phase: 'generating' });
+    try {
+      const payload = await start();
+      if (signal.aborted) return;
+      setState({ phase: 'ready', payload });
+      setIndex(0);
+    } catch (e) {
+      if (signal.aborted) return;
+      if (e instanceof WrappedError && e.code === 'not_enough_data') {
+        setState({ phase: 'not-enough-data', total: e.detail?.totalRequests ?? 0, min: e.detail?.minRequests ?? 10 });
+      } else {
+        setState({ phase: 'generate-cta', failed: true });
+      }
+    }
+  }, []);
+
+  const runAbort = useRef<AbortController | null>(null);
+  const nextRunSignal = () => {
+    runAbort.current?.abort();
+    runAbort.current = new AbortController();
+    return runAbort.current.signal;
+  };
+  useEffect(() => () => runAbort.current?.abort(), []);
+  useEffect(() => () => { WRAPPED_TOASTS.forEach((id) => toast.dismiss(id)); }, []);
+
   useEffect(() => {
     let cancelled = false;
     setState({ phase: 'loading' });
@@ -314,14 +344,16 @@ export function WrappedPage({ channel }: { channel: string }) {
       } catch (e) {
         if (cancelled) return;
         if (e instanceof WrappedError && e.code === 'not_generated') {
-          setState(isOwner ? { phase: 'generate-cta' } : { phase: 'not-generated' });
+          if (!isOwner) return setState({ phase: 'not-generated' });
+          const signal = nextRunSignal();
+          runGeneration(() => generateWrapped(edition, locale, channel), signal);
         } else {
           setState({ phase: 'error' });
         }
       }
     };
     load();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; runAbort.current?.abort(); };
   }, [channel, edition, isOwner]);
 
   useEffect(() => {
@@ -330,21 +362,10 @@ export function WrappedPage({ channel }: { channel: string }) {
     return () => clearInterval(id);
   }, [state.phase]);
 
-  const handleGenerate = useCallback(async () => {
-    setState({ phase: 'generating' });
-    try {
-      const payload = await generateWrapped(edition, genLang, channel);
-      setState({ phase: 'ready', payload });
-      setIndex(0);
-    } catch (e) {
-      if (e instanceof WrappedError && e.code === 'not_enough_data') {
-        setState({ phase: 'not-enough-data', total: e.detail?.totalRequests ?? 0, min: e.detail?.minRequests ?? 10 });
-      } else {
-        toast.error(t('wrapped.generateFailed'));
-        setState({ phase: 'generate-cta' });
-      }
-    }
-  }, [edition, t, genLang, channel]);
+  const handleGenerate = useCallback(() => {
+    const signal = nextRunSignal();
+    runGeneration(() => generateWrapped(edition, genLang, channel), signal);
+  }, [edition, genLang, channel, runGeneration]);
 
   const shareUrl = `${window.location.origin}${base.replace(/\/$/, '')}/${channel.toLowerCase()}/wrapped`;
   const exportUrl = `${window.location.origin}${base.replace(/\/$/, '')}/${channel.toLowerCase()}/wrapped/export`;
@@ -370,7 +391,7 @@ export function WrappedPage({ channel }: { channel: string }) {
 
   const copyLink = useCallback(async () => {
     await navigator.clipboard.writeText(shareUrl);
-    toast.success(t('wrapped.copied'));
+    toast.success(t('wrapped.copied'), { id: WRAPPED_TOASTS[1] });
     setShareOpenFloat(false);
     setShareOpenFinale(false);
   }, [shareUrl, t]);
@@ -864,6 +885,7 @@ export function WrappedPage({ channel }: { channel: string }) {
 
   return (
     <div className="wrapped-root">
+      <AppToaster />
       <div className="wrapped-fog" aria-hidden="true" />
       <ReachingLimbs side="left" />
       <ReachingLimbs side="right" />
@@ -899,6 +921,7 @@ export function WrappedPage({ channel }: { channel: string }) {
             <AppEmblem className="wr-emblem" />
             <h2>{t('wrapped.generateTitle')}</h2>
             <p className="wrapped-caption">{t('wrapped.generateHint')}</p>
+            {state.failed && <p className="wrapped-caption wrapped-generate-failed" role="alert">{t('wrapped.generateFailed')}</p>}
             <div className="wrapped-lang-pick" onClick={(e) => e.stopPropagation()}>
               <span className="wrapped-lang-label">{t('wrapped.generateLangLabel')}</span>
               <div className="wrapped-lang-options" role="radiogroup">

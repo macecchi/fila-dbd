@@ -1371,6 +1371,11 @@
   color: rgba(220, 213, 198, 0.75);
 }
 
+.wrapped-generate-failed {
+  font-style: normal;
+  color: #e0575c;
+}
+
 /* A dial with a red arc going round: the only spinner. */
 .wrapped-spinner {
   width: 3.4em;

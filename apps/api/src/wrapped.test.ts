@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { sign } from 'hono/jwt';
 import app from './index';
-import { computeWrappedStats, generateWrappedNarrative } from './wrapped';
+import { computeWrappedStats, generateWrappedNarrative, NarrativeError } from './wrapped';
+import { createTestD1 } from './test/d1';
+import type { Database } from 'sql.js';
 import type { WrappedStats, WrappedNarrative, WrappedPayload } from '@filadbd/shared';
 
 vi.mock('./gemini', () => ({ extractCharacters: vi.fn() }));
-vi.mock('./wrapped', () => ({
+vi.mock('./wrapped', async (importOriginal) => ({
+  NarrativeError: (await importOriginal<typeof import('./wrapped')>()).NarrativeError,
   computeWrappedStats: vi.fn(),
   generateWrappedNarrative: vi.fn(),
 }));
@@ -140,6 +143,25 @@ describe('Wrapped endpoints', () => {
   });
 
   describe('POST /api/wrapped/:edition/generate', () => {
+    // The real SQL (claims use RETURNING and ON CONFLICT … WHERE).
+    async function realDB() {
+      const { d1, sqlite } = await createTestD1();
+      sqlite.run("INSERT INTO rooms (id, channel_login, display_name, avatar_url) VALUES ('streamer', 'streamer', 'Streamer', 'https://a.png')");
+      return { d1, sqlite };
+    }
+    const rows = (sqlite: Database, sql: string) => {
+      const res = sqlite.exec(sql)[0];
+      return res ? res.values.map((v) => Object.fromEntries(res.columns.map((c, i) => [c, v[i]]))) : [];
+    };
+    async function generate(env: ReturnType<typeof makeEnv>, body: Record<string, unknown> = {}) {
+      const token = await createTestToken();
+      return app.request('/api/wrapped/2026/generate', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }, env, executionCtx);
+    }
+
     it('rejects unknown editions', async () => {
       const token = await createTestToken();
       const res = await app.request('/api/wrapped/1999.9/generate', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }, makeEnv(), executionCtx);
@@ -148,41 +170,77 @@ describe('Wrapped endpoints', () => {
 
     it('422s when there is not enough data', async () => {
       mockCompute.mockResolvedValue({ stats: { ...STATS, totalRequests: 3 }, sampleMessages: [], requesterNames: [], buildTexts: [] });
-      const token = await createTestToken();
-      const res = await app.request('/api/wrapped/2026/generate', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }, makeEnv(), executionCtx);
+      const { d1, sqlite } = await realDB();
+      const res = await generate(makeEnv(d1 as any));
       expect(res.status).toBe(422);
       const body = await res.json() as { error: string; totalRequests: number };
       expect(body.error).toBe('not_enough_data');
       expect(body.totalRequests).toBe(3);
+      expect(rows(sqlite, 'SELECT * FROM wrapped')).toEqual([]);
+      expect(mockNarrative).not.toHaveBeenCalled();
     });
 
     it('generates, stores in D1, and returns the full payload', async () => {
-      const db = createMockDB();
-      db._routes.push({ match: 'FROM rooms', first: { display_name: 'Streamer', avatar_url: 'https://a.png' } });
-      const token = await createTestToken();
-      const res = await app.request('/api/wrapped/2026/generate', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }, makeEnv(db), executionCtx);
+      const { d1, sqlite } = await realDB();
+      const res = await generate(makeEnv(d1 as any));
       expect(res.status).toBe(200);
       const body = await res.json() as { wrapped: WrappedPayload };
       expect(body.wrapped.edition).toBe('2026');
       expect(body.wrapped.narrative.personaTitle).toBe('A Nação da Huntress');
       expect(body.wrapped.channel.displayName).toBe('Streamer');
 
-      const insert = db._runs.find((r) => r.sql.includes('INSERT INTO wrapped'));
-      expect(insert).toBeDefined();
-      expect(insert!.bindings[0]).toBe('streamer');
-      expect(insert!.bindings[1]).toBe('2026');
-      const stored = JSON.parse(insert!.bindings[2] as string) as WrappedPayload;
-      expect(stored.stats.totalRequests).toBe(120);
-      expect(JSON.stringify(stored)).not.toMatch(/amount|private/i);
+      const [stored] = rows(sqlite, "SELECT room_id, edition, payload FROM wrapped");
+      expect(stored.room_id).toBe('streamer');
+      expect(stored.edition).toBe('2026');
+      const payload = JSON.parse(stored.payload as string) as WrappedPayload;
+      expect(payload.stats.totalRequests).toBe(120);
+      expect(JSON.stringify(payload)).not.toMatch(/amount|private/i);
     });
 
-    it('enforces the daily generation limit', async () => {
-      const cache = createMockKV();
-      const today = new Date().toISOString().slice(0, 10);
-      cache._store.set(`ratelimit:wrapped:streamer:${today}`, '5');
-      const token = await createTestToken();
-      const res = await app.request('/api/wrapped/2026/generate', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }, makeEnv(createMockDB(), cache), executionCtx);
-      expect(res.status).toBe(429);
+    describe('once per edition', () => {
+      it('returns the stored payload without generating again', async () => {
+        const { d1, sqlite } = await realDB();
+        sqlite.run(`INSERT INTO wrapped (room_id, edition, payload) VALUES ('streamer', '2026', '${JSON.stringify(STORED_PAYLOAD)}')`);
+        const res = await generate(makeEnv(d1 as any));
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as { wrapped: WrappedPayload }).wrapped.generatedAt).toBe(STORED_PAYLOAD.generatedAt);
+        expect(mockCompute).not.toHaveBeenCalled();
+        expect(mockNarrative).not.toHaveBeenCalled();
+      });
+
+      it('generates when there is none yet, and not again after that', async () => {
+        const { d1 } = await realDB();
+        expect((await generate(makeEnv(d1 as any))).status).toBe(200);
+        expect((await generate(makeEnv(d1 as any))).status).toBe(200);
+        expect(mockNarrative).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the first one when two runs race', async () => {
+        const { d1, sqlite } = await realDB();
+        const finish: Array<() => void> = [];
+        mockNarrative.mockImplementation(() => new Promise((r) => {
+          const n = finish.length + 1;
+          finish.push(() => r({ narrative: { ...NARRATIVE, personaTitle: `run ${n}` }, model: 'm' }));
+        }));
+        const first = generate(makeEnv(d1 as any));
+        const second = generate(makeEnv(d1 as any));
+        await vi.waitFor(() => expect(finish).toHaveLength(2));
+        finish[0]();
+        const a = (await (await first).json()) as { wrapped: WrappedPayload };
+        finish[1]();
+        const b = (await (await second).json()) as { wrapped: WrappedPayload };
+        expect(a.wrapped.narrative.personaTitle).toBe('run 1');
+        expect(b.wrapped.narrative.personaTitle).toBe('run 1');
+        expect(rows(sqlite, 'SELECT COUNT(*) AS n FROM wrapped')).toEqual([{ n: 1 }]);
+      });
+
+      it('stores nothing when the narrative fails, so the next visit tries again', async () => {
+        const { d1, sqlite } = await realDB();
+        mockNarrative.mockRejectedValueOnce(new NarrativeError());
+        expect((await generate(makeEnv(d1 as any))).status).toBe(503);
+        expect(rows(sqlite, 'SELECT * FROM wrapped')).toEqual([]);
+        expect((await generate(makeEnv(d1 as any))).status).toBe(200);
+      });
     });
   });
 });

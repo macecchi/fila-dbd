@@ -16,7 +16,7 @@ Before and after each feature or refactoring, evaluate how changes impact existi
 
 The web app is tuned for fast initial load. When modifying it, preserve these invariants and apply the same patterns to new code:
 
-- **Bundle** (`vite.config.ts` `manualChunks`): each major dep gets its own chunk (react, react-dom, zustand, sonner, posthog), build target `esnext`. Anything on the path of a normal visit is eager in the main entry — the channel view (`ChannelApp` + its components), `LandingPage`, and `ManualEntry`: lazy-loading something that always renders just adds a round trip mid-paint, which is what we're trying to avoid. A few kB of eager JS is cheaper than that. Lazy is for what most sessions never open: the debug panel (`#debug`), the review/import/VOD dialogs, the PostHog SDK (~100 kB gz; `services/analytics.ts` imports it after `load`, on `requestIdleCallback`, and queues events until then — never import `posthog-js` statically), and `services/vod` (imported by the recovery effect on owner channel visits, after PartyKit sync — off the paint path, and viewers never fetch it), and the Wrapped page (`components/wrapped/` + `styles/wrapped.css` + `services/wrapped.ts`, route `/:channel/wrapped`, with the `uqr` QR dep of its share menu and the Oswald font, declared in `wrapped.css` and never preloaded). Its video export (`WrappedExportPage.tsx` + `styles/wrapped-export.css`, route `/:channel/wrapped/export`) is a lazy chunk of its own, never imported by `WrappedPage`. Only `WrappedBanner` (the strip above the channel header) is eager, and it asks the public endpoint 1.5s after mount instead of importing any of that. New major dep → add a `manualChunks` entry.
+- **Bundle** (`vite.config.ts` `manualChunks`): each major dep gets its own chunk (react, react-dom, zustand, sonner, posthog), build target `esnext`. Anything on the path of a normal visit is eager in the main entry — the channel view (`ChannelApp` + its components), `LandingPage`, and `ManualEntry`: lazy-loading something that always renders just adds a round trip mid-paint, which is what we're trying to avoid. A few kB of eager JS is cheaper than that. Lazy is for what most sessions never open: the debug panel (`#debug`), the review/import/VOD dialogs, the PostHog SDK (~100 kB gz; `services/analytics.ts` imports it after `load`, on `requestIdleCallback`, and queues events until then — never import `posthog-js` statically), and `services/vod` (imported by the recovery effect on owner channel visits, after PartyKit sync — off the paint path, and viewers never fetch it), and the Wrapped page (`components/wrapped/` + `styles/wrapped.css` + `services/wrapped.ts`, route `/:channel/wrapped`, with the `uqr` QR dep of its share menu and the Oswald font, declared in `wrapped.css` and never preloaded). Its video export (`WrappedExportPage.tsx` + `styles/wrapped-export.css`, route `/:channel/wrapped/export`) is a lazy chunk of its own, never imported by `WrappedPage`. Only `WrappedBanner` (the strip above the channel header) is eager, and it asks the public endpoint 1.5s after mount instead of importing any of that (on the owner's channel it also starts the automatic generation with its own `fetch`, still without `services/wrapped`). New major dep → add a `manualChunks` entry.
 - **Fonts**: self-hosted woff2, preloaded in `index.html`. Do NOT reintroduce Google Fonts (render-blocking).
 - **Critical CSS**: inlined in `index.html` `<head>` to paint the dark shell pre-bundle; keep in sync with the bg/text tokens in `base.css` to avoid reflow.
 - **Compositing (render cost)**: streamers run the site next to a game + OBS on a busy GPU, so the channel page must stay cheap to paint and composite. Measured with Chrome traces under 4× CPU throttle + software compositing, these were the costs, so keep them out:
@@ -252,6 +252,7 @@ queue cache before reloading: `Object.keys(localStorage).filter(k => k.startsWit
 - `callLLM()` - Gemini API with model fallback/retry
 - `identifyCharacter()` - Local match first, then LLM fallback (manual re-identify; queue requests are identified by the Worker, `identifyRequest`)
 - `loadAndReplayVOD()` - VOD chat replay via GQL
+- `AppToaster` - the one toast outlet (`components/AppToaster.tsx`). Every page that calls `toast()` renders it: sonner queues toasts globally, so a toast raised on a page without one stays hidden and pops up later on the next page that has one (the Wrapped page's generation error used to surface back on the queue)
 - `useRequestToasts()` - One toast, updated in place, for what arrives while the page is open (requests + skipped `type: 'none'` messages): one arrival keeps its classic look, more become "3 novos pedidos" / "Huntress e Lich · 2 mensagens sem pedidos de Ana e Beto". It waits while the streamer is off the tab and goes `READ_DELAY_MS` after they're back (`utils/toastDigest.ts`). The baseline is the queue at the first party sync
 
 ## Design
@@ -280,8 +281,7 @@ The parts that are code constraints on the Wrapped pages:
   skip bids typed in the build field (`isMoneyText`). The video export has no builds slide.
 - The finale's thumbs up/down (`FeedbackVote`) is the streamer's only, one vote per
   retrospective, stored on the `wrapped` row (`feedback`, `feedback_at`) through the owner-only
-  `GET`/`PUT /api/wrapped/:edition/feedback` — never in the public payload. Regenerating clears
-  it. It reports `fila_wrapped_feedback` (`channel`, `vote`).
+  `GET`/`PUT /api/wrapped/:edition/feedback` — never in the public payload. It reports `fila_wrapped_feedback` (`channel`, `vote`).
 
 ## Preview deployments sign in through production
 
@@ -393,8 +393,7 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
 - `wrapped` table — one generated Retrospectiva payload per room per edition (JSON in
   `payload`). Stats are SQL aggregations over `requests` (`computeWrappedStats` in
   `src/wrapped.ts`; they read the room's whole history through `idx_requests_room`, so a
-  generation costs about a dozen passes over the room's rows, capped at 5 a day per room in
-  KV); the narrative (persona, captions, highlights, funniest usernames, build themes) is one
+  generation costs about a dozen passes over the room's rows, once per room per edition); the narrative (persona, captions, highlights, funniest usernames, build themes) is one
   Gemini call, which also reads the build texts from `requests.extras`. A
   failed narrative stores nothing and is a `warn`: the streamer sees "try again". The whole
   retrospective is single-language: the owner picks pt-BR or en when generating, and the page
@@ -406,6 +405,21 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
   `packages/shared/src/wrapped.ts` (`WRAPPED_EDITIONS`): add an entry to open the next one.
   It counts requests received, never played: `done = 1` also covered deleted requests before
   `deleted_at` existed (see above), so a "played" figure would overstate old history.
+- **Generating a Retrospectiva** (`POST /api/wrapped/:edition/generate`): one Gemini call,
+  45s timeout, one retry on a failure that isn't a timeout. Measured on a 2k-request channel,
+  a good answer takes 11–18s (~1.5–3k thought tokens + <800 output). The first generations
+  timed out because the model looped inside one string ("Pura emoção! Pura emoção! …") until
+  it hit the token cap, about one call in five. The schema goes as `responseJsonSchema`, never
+  the legacy `responseSchema`, which ignores `maxLength`: with it, every string's `maxLength`
+  (`NARRATIVE_LIMITS`) and every array's `maxItems` constrain the decoding, and 60 calls in a
+  row came back clean in under 18s. Keep those caps on any field you add.
+  A room generates once per edition: when it already has one, the endpoint returns it, and
+  if two runs race the first one stored stays (`ON CONFLICT DO NOTHING`). There is no
+  regenerate and no daily limit. `WrappedBanner` starts the generation as soon as it shows the
+  owner "generate" (in the site's language), and the Wrapped page does the same when the owner
+  opens it with none, so the recap is usually ready when they click. A failed run stores
+  nothing; the page's button tries again. The run is under `waitUntil`, so a tab closed
+  mid-generation still stores it.
 - `requests.identifying_at` / `identify_attempts` — the Worker's claim and retry count while it
   identifies a request; see "The Worker identifies requests".
 - ⚠️ Timestamps are written as ISO-8601 with `Z`. Use `strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
