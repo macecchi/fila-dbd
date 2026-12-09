@@ -6,7 +6,7 @@ import { API_URL } from '../config';
 
 export class WrappedError extends Error {
   constructor(
-    public code: 'not_generated' | 'not_enough_data' | 'daily_limit_exceeded' | 'generating' | 'auto_exhausted' | 'failed',
+    public code: 'not_generated' | 'not_enough_data' | 'daily_limit_exceeded' | 'failed',
     public detail?: { totalRequests?: number; minRequests?: number }
   ) {
     super(code);
@@ -20,10 +20,6 @@ async function parseWrapped(res: Response): Promise<WrappedPayload> {
     throw new WrappedError('not_enough_data', body);
   }
   if (res.status === 429) throw new WrappedError('daily_limit_exceeded');
-  // Another run for this room (the banner's automatic one, another window) holds
-  // the claim: wait for it with waitForWrapped.
-  if (res.status === 202) throw new WrappedError('generating');
-  if (res.status === 409) throw new WrappedError('auto_exhausted');
   if (!res.ok) throw new WrappedError('failed');
   const data = await res.json() as { wrapped: WrappedPayload };
   return data.wrapped;
@@ -43,8 +39,7 @@ const devChannel = (channel: string): string | undefined =>
 
 // `language` is baked into the payload — the whole retrospective (narrative
 // and UI labels) renders in it, for every viewer. `auto` is the background run
-// started as soon as the owner sees the banner (the server returns a stored
-// payload as is, and only tries a couple of times per channel).
+// for an owner who has none yet (the server returns a stored payload as is).
 export async function generateWrapped(
   edition: string, language: WrappedLanguage, channel: string, { auto = false } = {}
 ): Promise<WrappedPayload> {
@@ -56,35 +51,13 @@ export async function generateWrapped(
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ language, channel: devChannel(channel), ...(auto && { auto: true }) }),
-      // Past the server's narrative budget (75s) plus the stats and media around it.
+      // Past the narrative's worst case (two 45s attempts) plus the stats and media.
       signal: AbortSignal.timeout(120_000),
     });
   } catch {
     throw new WrappedError('failed');
   }
   return parseWrapped(res);
-}
-
-const WAIT_POLL_MS = 4_000;
-
-// Waits out another run (202): asks again every few seconds as an automatic run,
-// which returns the payload once it's stored, answers 202 while that run is still
-// going, and takes over (or reports `auto_exhausted`) if it died or failed.
-export async function waitForWrapped(
-  edition: string, language: WrappedLanguage, channel: string, signal: AbortSignal
-): Promise<WrappedPayload> {
-  for (;;) {
-    await new Promise<void>((resolve, reject) => {
-      if (signal.aborted) return reject(signal.reason);
-      const id = setTimeout(resolve, WAIT_POLL_MS);
-      signal.addEventListener('abort', () => { clearTimeout(id); reject(signal.reason); }, { once: true });
-    });
-    try {
-      return await generateWrapped(edition, language, channel, { auto: true });
-    } catch (e) {
-      if (!(e instanceof WrappedError && e.code === 'generating')) throw e;
-    }
-  }
 }
 
 async function feedbackRequest(edition: string, channel: string, init?: RequestInit): Promise<WrappedFeedback | null> {

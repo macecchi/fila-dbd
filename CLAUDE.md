@@ -407,22 +407,21 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
   `packages/shared/src/wrapped.ts` (`WRAPPED_EDITIONS`): add an entry to open the next one.
   It counts requests received, never played: `done = 1` also covered deleted requests before
   `deleted_at` existed (see above), so a "played" figure would overstate old history.
-- **Generating a Retrospectiva** (`POST /api/wrapped/:edition/generate`): the narrative is
-  hedged (`hedgedNarrative` in `src/wrapped.ts`): measured on a 2k-request channel, a good
-  Gemini answer takes 11–18s, but about one call in five runs away to the token cap (~35s,
-  unparseable JSON) or comes back empty (RECITATION, ~40s). So a second call starts after
-  20s, a failed one is replaced at once, the first good answer wins, at most 3 calls within
-  75s. `maxOutputTokens` (thoughts included) is cut to 5000 so a runaway fails sooner; never
-  turn thinking down to `low`, which looped far more often.
-  The owner never has to wait on the button: `WrappedBanner` (and the Wrapped page, when the
-  owner opens it with nothing stored) sends `auto: true` as soon as it shows "generate", so
-  the recap is ready when they click. `wrapped_runs` (migration 0015) makes that safe:
-  `started_at` is the room's claim (a second request answers `202 generating`, and the client
-  keeps asking as `auto` every 4s until the payload is there; stale after 3 min, taken over),
-  `auto_attempts` counts automatic runs that reached Gemini (at most 2, then `409
-  auto_exhausted` and only the button generates). An auto request returns a stored payload
-  as is; a manual one regenerates. Too few requests (422) is not an attempt. The run is under
-  `waitUntil`, so a tab closed mid-generation doesn't kill it.
+- **Generating a Retrospectiva** (`POST /api/wrapped/:edition/generate`): one Gemini call,
+  45s timeout, one retry on a failure that isn't a timeout. Measured on a 2k-request channel,
+  a good answer takes 11–18s (~1.5–3k thought tokens + <800 output). The first generations
+  timed out because the model looped inside one string ("Pura emoção! Pura emoção! …") until
+  it hit the token cap, about one call in five. The schema goes as `responseJsonSchema`, never
+  the legacy `responseSchema`, which ignores `maxLength`: with it, every string's `maxLength`
+  (`NARRATIVE_LIMITS`) and every array's `maxItems` constrain the decoding, and 60 calls in a
+  row came back clean in under 18s. Keep those caps on any field you add.
+  The owner never has to wait on the button: `WrappedBanner` sends `auto: true` as soon as it
+  shows "generate" (in the site's language), so the recap is ready when they click. An `auto`
+  request for a room that already has one returns it as is, so a channel is auto-generated
+  once; a failed one stores nothing and the next visit tries again (the 5/day limit bounds
+  that). A click while the banner's run is going waits for it (`services/wrappedAutoRun.ts`,
+  eager), and the page starts that same `auto` run itself when the owner opens it with none.
+  The run is under `waitUntil`, so a tab closed mid-generation still stores it.
 - `requests.identifying_at` / `identify_attempts` — the Worker's claim and retry count while it
   identifies a request; see "The Worker identifies requests".
 - ⚠️ Timestamps are written as ISO-8601 with `Z`. Use `strftime('%Y-%m-%dT%H:%M:%fZ','now')`,

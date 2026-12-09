@@ -403,14 +403,6 @@ function devWrappedRoomOverride(env: Bindings, requested: string | undefined): s
   return requested.toLowerCase();
 }
 
-// A generation older than this is presumed dead (the Worker was evicted, the tab
-// closed past waitUntil's grace) and its claim can be taken over. Well past the
-// narrative's own budget (NARRATIVE_BUDGET_MS, 75s).
-const WRAPPED_RUN_STALE_MS = 3 * 60_000;
-// Automatic runs (the owner's banner, a first visit to their own page) that reach
-// Gemini: one, plus a retry if it failed. After that only the button generates.
-const WRAPPED_AUTO_MAX_ATTEMPTS = 2;
-
 // The stats + narrative + media of one generation, stored in D1. Throws
 // NarrativeError when Gemini gave nothing usable.
 async function buildAndStoreWrapped(
@@ -499,12 +491,10 @@ async function buildAndStoreWrapped(
 // cache in D1, return the payload. Owner-only (room = JWT login; in local
 // dev a `channel` body param may target another room, see devWrappedRoomOverride).
 //
-// `auto: true` is the background run the owner's client starts as soon as it shows
-// the "generate your retrospective" banner, so the recap is ready by the time they
-// click: it returns the stored payload when there is one, and gives up for good after
-// WRAPPED_AUTO_MAX_ATTEMPTS runs. Either kind answers 202 `generating` while another
-// run for the room holds the claim (`wrapped_runs`); the client then asks again as
-// `auto` every few seconds, which returns the payload once that run stored it.
+// `auto: true` is the run the owner's client starts in the background as soon as
+// it shows the "generate your retrospective" banner, so the recap is ready by the
+// time they click: when the room already has one it is returned as is, so a
+// channel is auto-generated once. Without `auto` (the button) it regenerates.
 api.post("/wrapped/:edition/generate", async (c) => {
   const user = c.get("jwtPayload");
   const editionId = c.req.param("edition");
@@ -518,10 +508,9 @@ api.post("/wrapped/:edition/generate", async (c) => {
   const language: WrappedLanguage = body.language === "en" ? "en" : "pt-BR";
   const auto = body.auto === true;
   const roomId = devWrappedRoomOverride(c.env, body.channel) ?? user.login.toLowerCase();
-  const db = c.env.DB;
 
   if (auto) {
-    const existing = await db.prepare("SELECT payload FROM wrapped WHERE room_id = ? AND edition = ?")
+    const existing = await c.env.DB.prepare("SELECT payload FROM wrapped WHERE room_id = ? AND edition = ?")
       .bind(roomId, edition.id).first<{ payload: string }>();
     if (existing) return c.json({ wrapped: JSON.parse(existing.payload) as WrappedPayload });
   }
@@ -534,53 +523,24 @@ api.post("/wrapped/:edition/generate", async (c) => {
     return c.json({ error: "daily_limit_exceeded", limit: DAILY_WRAPPED_GENERATE_LIMIT }, 429);
   }
 
-  // The claim: free, stale, or (for an automatic run) not yet out of attempts.
-  const now = Date.now();
-  const claimed = await db.prepare(
-    `INSERT INTO wrapped_runs (room_id, edition, started_at) VALUES (?1, ?2, ?3)
-     ON CONFLICT (room_id, edition) DO UPDATE SET started_at = excluded.started_at
-     WHERE (wrapped_runs.started_at IS NULL OR wrapped_runs.started_at < ?4)
-       AND (?5 = 0 OR wrapped_runs.auto_attempts < ?6)
-     RETURNING room_id`
-  ).bind(roomId, edition.id, now, now - WRAPPED_RUN_STALE_MS, auto ? 1 : 0, WRAPPED_AUTO_MAX_ATTEMPTS).first();
-  if (!claimed) {
-    const run = await db.prepare("SELECT started_at FROM wrapped_runs WHERE room_id = ? AND edition = ?")
-      .bind(roomId, edition.id).first<{ started_at: number | null }>();
-    if (run?.started_at && run.started_at >= now - WRAPPED_RUN_STALE_MS) return c.json({ status: "generating" }, 202);
-    return c.json({ error: "auto_exhausted" }, 409);
+  const computed = await computeWrappedStats(c.env.DB, roomId, edition);
+  if (computed.stats.totalRequests < WRAPPED_MIN_REQUESTS) {
+    return c.json({ error: "not_enough_data", minRequests: WRAPPED_MIN_REQUESTS, totalRequests: computed.stats.totalRequests }, 422);
   }
-  const release = () => db.prepare("UPDATE wrapped_runs SET started_at = NULL WHERE room_id = ? AND edition = ? AND started_at = ?")
-    .bind(roomId, edition.id, now).run();
 
-  // The run continues if the tab that asked goes away (waitUntil keeps the Worker
-  // alive past the response), and its claim is released however it ends.
+  // Kept alive past the response (waitUntil), so a tab closed mid-generation
+  // still gets its retrospective stored.
   const run = (async () => {
-    try {
-      const computed = await computeWrappedStats(db, roomId, edition);
-      if (computed.stats.totalRequests < WRAPPED_MIN_REQUESTS) {
-        return { error: "not_enough_data" as const, totalRequests: computed.stats.totalRequests };
-      }
-      if (auto) {
-        await db.prepare("UPDATE wrapped_runs SET auto_attempts = auto_attempts + 1 WHERE room_id = ? AND edition = ?")
-          .bind(roomId, edition.id).run();
-      }
-      const payload = await buildAndStoreWrapped(c.env, roomId, edition, language, computed, user.display_name, user.profile_image_url, auto);
-      await c.env.CACHE.put(rateLimitKey, String(currentCount + 1), { expirationTtl: 86400 });
-      return { payload };
-    } finally {
-      await release().catch((e) => log.warn(roomId, `[wrapped] releasing the run claim failed: ${errorMessage(e)}`));
-    }
+    const payload = await buildAndStoreWrapped(c.env, roomId, edition, language, computed, user.display_name, user.profile_image_url, auto);
+    await c.env.CACHE.put(rateLimitKey, String(currentCount + 1), { expirationTtl: 86400 });
+    return payload;
   })();
   try {
     c.executionCtx.waitUntil(run.catch(() => {}));
   } catch { /* no execution context (tests): the await below covers it */ }
 
   try {
-    const result = await run;
-    if ("error" in result) {
-      return c.json({ error: result.error, minRequests: WRAPPED_MIN_REQUESTS, totalRequests: result.totalRequests }, 422);
-    }
-    return c.json({ wrapped: result.payload });
+    return c.json({ wrapped: await run });
   } catch (e) {
     if (e instanceof NarrativeError) return c.json({ error: "narrative_failed" }, 503);
     throw e;

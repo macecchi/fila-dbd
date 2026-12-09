@@ -12,23 +12,24 @@ import { errorMessage, log } from './log';
 // room, so unlike the high-volume extraction path it's worth paying for the
 // strongest flash model rather than degrading to a weaker fallback.
 //
-// Measured on a 2k-request channel (6k prompt tokens): a healthy answer takes
-// 11–18s (~2.5k thought + <800 output tokens), but about one call in five goes
-// wrong in a way that only shows at the end — a runaway string that runs into
-// the token cap (~35s, unparseable JSON) or a RECITATION block (~40s, empty).
-// A plain timeout + retry turned that into ~50s of spinning and a failure, so
-// calls are hedged instead: a second one starts if the first hasn't answered
-// by NARRATIVE_HEDGE_MS, a failed one is replaced at once, and the first good
-// answer wins (the others are aborted). At most NARRATIVE_MAX_CALLS calls,
-// all inside NARRATIVE_BUDGET_MS.
+// Measured on a 2k-request channel (6k prompt tokens): a good answer takes
+// 11–18s (~1.5–3k thought tokens + <800 output). The failures that made the
+// first generations time out were the model looping inside one string
+// ("Pura emoção! Pura emoção! …") until it hit the token cap: ~1 call in 5
+// with `responseSchema`, which ignores `maxLength`. With the same schema as
+// `responseJsonSchema` the caps (NARRATIVE_LIMITS) constrain the decoding:
+// 0 loops in 60 calls, all under 18s. Keep a cap on any string you add.
+// The timeout leaves room for a slow healthy answer; a call that fails anyway
+// (5xx, empty, bad JSON) gets one retry.
 const NARRATIVE_MODEL = 'gemini-3.6-flash';
-const NARRATIVE_MAX_CALLS = 3;
-const NARRATIVE_HEDGE_MS = 20_000;
-const NARRATIVE_BUDGET_MS = 75_000;
-// Healthy answers use < 4k tokens (thoughts included); a runaway one is cut
-// here instead of at 8k, so it fails ~15s sooner.
-const NARRATIVE_MAX_OUTPUT_TOKENS = 5000;
+const NARRATIVE_ATTEMPTS = 2;
 const RETRIABLE_CODES = [429, 500, 502, 503, 504];
+const RETRY_DELAY_MS = 1000;
+const ATTEMPT_TIMEOUT_MS = 45_000;
+// Thoughts count toward maxOutputTokens: ~3k thoughts + <1k answer, with room.
+const NARRATIVE_MAX_OUTPUT_TOKENS = 8000;
+// The prompt asks for ~40-char titles and ~140-char texts; these are the hard caps.
+const NARRATIVE_LIMITS = { title: 80, text: 280, short: 60 } as const;
 
 // The narrative is the heart of the retrospective — if every model fails, the
 // generation fails (nothing is stored) rather than caching a generic recap.
@@ -339,69 +340,68 @@ async function narrativeAttempt(
   prompt: string,
   requesterNames: string[],
   withBuilds: boolean,
-  apiKey: string,
-  signal: AbortSignal
+  apiKey: string
 ): Promise<WrappedNarrative> {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      signal,
+      signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          // 3.6-flash is a thinking model and its thought tokens count toward
-          // this limit — see NARRATIVE_MAX_OUTPUT_TOKENS.
           maxOutputTokens: NARRATIVE_MAX_OUTPUT_TOKENS,
           temperature: 1.0,
           responseMimeType: 'application/json',
-          responseSchema: {
+          responseJsonSchema: {
             type: 'object',
             properties: {
-              personaTitle: { type: 'string' },
-              personaText: { type: 'string' },
-              intro: { type: 'string' },
+              personaTitle: { type: 'string', maxLength: NARRATIVE_LIMITS.title },
+              personaText: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+              intro: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
               captions: {
                 type: 'object',
                 properties: {
-                  totals: { type: 'string' },
-                  topKiller: { type: 'string' },
-                  topSurvivor: { type: 'string' },
-                  ratio: { type: 'string' },
-                  requesters: { type: 'string' },
-                  sources: { type: 'string' },
-                  timeline: { type: 'string' },
-                  builds: { type: 'string' },
+                  totals: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  topKiller: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  topSurvivor: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  ratio: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  requesters: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  sources: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  timeline: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                  builds: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
                 },
               },
-              buildThemes: { type: 'array', items: { type: 'string' } },
+              buildThemes: { type: 'array', maxItems: 3, items: { type: 'string', maxLength: BUILD_THEME_MAX } },
               highlights: {
                 type: 'array',
+                maxItems: 3,
                 items: {
                   type: 'object',
                   properties: {
-                    title: { type: 'string' },
-                    text: { type: 'string' },
-                    character: { type: 'string' },
+                    title: { type: 'string', maxLength: NARRATIVE_LIMITS.title },
+                    text: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
+                    character: { type: 'string', maxLength: NARRATIVE_LIMITS.short },
                   },
                   required: ['title', 'text'],
                 },
               },
               funniestNames: {
                 type: 'array',
+                maxItems: 4,
                 items: {
                   type: 'object',
                   properties: {
-                    name: { type: 'string' },
-                    comment: { type: 'string' },
+                    name: { type: 'string', maxLength: NARRATIVE_LIMITS.short },
+                    comment: { type: 'string', maxLength: NARRATIVE_LIMITS.text },
                   },
                   required: ['name', 'comment'],
                 },
               },
               superlative: {
                 type: 'object',
-                properties: { title: { type: 'string' }, text: { type: 'string' } },
+                properties: { title: { type: 'string', maxLength: NARRATIVE_LIMITS.title }, text: { type: 'string', maxLength: NARRATIVE_LIMITS.text } },
                 required: ['title', 'text'],
               },
             },
@@ -479,65 +479,22 @@ export async function generateWrappedNarrative(
   const prompt = buildNarrativePrompt(language, channelName, stats, sampleMessages, requesterNames, buildTexts);
   const withBuilds = hasBuildsSlide(stats) && buildTexts.length > 0;
 
-  return hedgedNarrative(roomId, (signal) => narrativeAttempt(NARRATIVE_MODEL, prompt, requesterNames, withBuilds, apiKey, signal));
-}
+  for (let attempt = 0; attempt < NARRATIVE_ATTEMPTS; attempt++) {
+    const started = Date.now();
+    try {
+      const narrative = await narrativeAttempt(NARRATIVE_MODEL, prompt, requesterNames, withBuilds, apiKey);
+      return { narrative, model: NARRATIVE_MODEL };
+    } catch (e: any) {
+      // A timeout already spent the budget a retry would need.
+      const hasRetry = attempt < NARRATIVE_ATTEMPTS - 1 && !e?.fatal && e?.name !== 'TimeoutError';
+      // The streamer sees "try again" and can; a failed narrative never pages.
+      log.warn(roomId, `[wrapped] narrative attempt ${attempt + 1} failed: ${errorMessage(e)}`, {
+        model: NARRATIVE_MODEL, durationMs: Date.now() - started,
+      });
+      if (!hasRetry) break;
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+    }
+  }
 
-/** Runs `call` hedged (see NARRATIVE_HEDGE_MS): resolves with the first success,
- *  aborts the calls still running, and throws NarrativeError once every call
- *  failed or the budget ran out. Exported for tests, with the timings. */
-export function hedgedNarrative(
-  roomId: string,
-  call: (signal: AbortSignal) => Promise<WrappedNarrative>,
-  { maxCalls = NARRATIVE_MAX_CALLS, hedgeMs = NARRATIVE_HEDGE_MS, budgetMs = NARRATIVE_BUDGET_MS } = {}
-): Promise<{ narrative: WrappedNarrative; model: string }> {
-  return new Promise((resolve, reject) => {
-    const controllers: AbortController[] = [];
-    let running = 0;
-    let settled = false;
-    let hedge: ReturnType<typeof setTimeout> | undefined;
-    let deadline: ReturnType<typeof setTimeout> | undefined;
-    const finish = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      if (hedge !== undefined) clearTimeout(hedge);
-      if (deadline !== undefined) clearTimeout(deadline);
-      controllers.forEach((c) => c.abort());
-      fn();
-    };
-    const fail = () => finish(() => reject(new NarrativeError()));
-    const launch = () => {
-      if (settled) return;
-      if (controllers.length >= maxCalls) {
-        if (running === 0) fail();
-        return;
-      }
-      const n = controllers.length + 1;
-      const controller = new AbortController();
-      controllers.push(controller);
-      running++;
-      const started = Date.now();
-      call(controller.signal).then(
-        (narrative) => finish(() => resolve({ narrative, model: NARRATIVE_MODEL })),
-        (e: any) => {
-          running--;
-          if (settled) return;
-          // The streamer sees "try again" and can; a failed narrative never pages.
-          log.warn(roomId, `[wrapped] narrative call ${n} failed: ${errorMessage(e)}`, { model: NARRATIVE_MODEL, durationMs: Date.now() - started });
-          if (e?.fatal) {
-            if (running === 0) fail();
-            return;
-          }
-          launch();
-        }
-      );
-      // The next hedge is counted from the newest call.
-      if (hedge !== undefined) clearTimeout(hedge);
-      if (controllers.length < maxCalls) hedge = setTimeout(launch, hedgeMs);
-    };
-    deadline = setTimeout(() => {
-      log.warn(roomId, `[wrapped] narrative gave up after ${budgetMs}ms`, { model: NARRATIVE_MODEL, calls: controllers.length });
-      fail();
-    }, budgetMs);
-    launch();
-  });
+  throw new NarrativeError();
 }

@@ -6,8 +6,9 @@ import { useTranslation, tLocale, type Locale } from '../../i18n';
 import { navigate } from '../../utils/helpers';
 import { getCharacterPortrait, getCharacterPortraitLarge, tryLocalMatch } from '../../data/characters';
 import { CURRENT_WRAPPED_EDITION, WRAPPED_MIN_BUILDS, getWrappedEdition, type WrappedPayload, type WrappedLanguage, type WrappedFeedback } from '@filadbd/shared';
-import { fetchPublicWrapped, generateWrapped, waitForWrapped, fetchWrappedFeedback, saveWrappedFeedback, WrappedError } from '../../services/wrapped';
+import { fetchPublicWrapped, generateWrapped, fetchWrappedFeedback, saveWrappedFeedback, WrappedError } from '../../services/wrapped';
 import { AppToaster } from '../AppToaster';
+import { pendingAutoWrapped } from '../../services/wrappedAutoRun';
 import { track } from '../../services/analytics';
 import { AppEmblem, ReachingLimbs, SplitDial } from './marks';
 import { PRODUCTION_HOST } from '../../services/oauthRelay';
@@ -307,21 +308,14 @@ export function WrappedPage({ channel }: { channel: string }) {
     [pageLang]
   );
 
-  // Runs a generation to its end: waits out another run that holds the room's
-  // claim (the banner's automatic one, usually), and lands on the page state for
-  // whatever happened. `manual` is a click on the button, whose failure says so.
+  // Runs a generation and lands on the page state for whatever happened.
+  // `manual` is a click on the button, whose failure says so on the page.
   const runGeneration = useCallback(async (
     start: () => Promise<WrappedPayload>, signal: AbortSignal, manual: boolean
   ) => {
     setState({ phase: 'generating' });
     try {
-      let payload: WrappedPayload;
-      try {
-        payload = await start();
-      } catch (e) {
-        if (!(e instanceof WrappedError && e.code === 'generating')) throw e;
-        payload = await waitForWrapped(edition, genLang, channel, signal);
-      }
+      const payload = await start();
       if (signal.aborted) return;
       setState({ phase: 'ready', payload });
       setIndex(0);
@@ -330,11 +324,12 @@ export function WrappedPage({ channel }: { channel: string }) {
       if (e instanceof WrappedError && e.code === 'not_enough_data') {
         setState({ phase: 'not-enough-data', total: e.detail?.totalRequests ?? 0, min: e.detail?.minRequests ?? 10 });
       } else {
-        // An automatic run that gave up (or was never allowed) just leaves the button.
-        setState({ phase: 'generate-cta', failed: manual || !(e instanceof WrappedError && e.code === 'auto_exhausted') });
+        // A daily limit hit by an automatic run is no failure of the owner's.
+        const quiet = !manual && e instanceof WrappedError && e.code === 'daily_limit_exceeded';
+        setState({ phase: 'generate-cta', failed: !quiet });
       }
     }
-  }, [edition, genLang, channel]);
+  }, []);
 
   // Aborted on unmount and channel change, so a wait never lands on another page.
   const runAbort = useRef<AbortController | null>(null);
@@ -358,10 +353,17 @@ export function WrappedPage({ channel }: { channel: string }) {
         if (cancelled) return;
         if (e instanceof WrappedError && e.code === 'not_generated') {
           if (!isOwner) return setState({ phase: 'not-generated' });
-          // The owner never waits on a button: this is the same automatic run the
-          // banner starts (or joins it, if the banner's is still going).
+          // The owner never waits on a button: the banner's automatic run is
+          // awaited if it's still going (then its result is read back), or the
+          // page starts that same run itself.
           const signal = nextRunSignal();
-          runGeneration(() => generateWrapped(edition, locale, channel, { auto: true }), signal, false);
+          const pending = pendingAutoWrapped(channel, edition);
+          runGeneration(
+            pending
+              ? () => pending.then(() => fetchPublicWrapped(channel, edition))
+              : () => generateWrapped(edition, locale, channel, { auto: true }),
+            signal, false
+          );
         } else {
           setState({ phase: 'error' });
         }

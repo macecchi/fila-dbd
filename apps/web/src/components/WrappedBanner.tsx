@@ -6,6 +6,7 @@ import { CURRENT_WRAPPED_EDITION, wrappedEditionLabel } from '@filadbd/shared';
 import { AppEmblem } from './wrapped/marks';
 import '../styles/wrapped-banner.css';
 import { API_URL } from '../config';
+import { trackAutoWrapped } from '../services/wrappedAutoRun';
 
 // Retrospectiva discovery banner, a strip above the channel header. Deliberately does NOT
 // import the lazy wrapped chunk (services/wrapped stays lazy) — it only needs
@@ -15,9 +16,9 @@ import { API_URL } from '../config';
 //
 // When it shows the owner "generate your retrospective", it also starts that
 // generation in the background (`auto`), so the recap is ready by the time they
-// click. The server makes that idempotent: a stored payload comes back as is, a
-// run already going answers 202, and a channel gets a couple of automatic tries
-// at most. Not enough requests (422) or a failure just leave the banner as it was.
+// click. The server makes that idempotent (an `auto` request for a channel that
+// already has one returns it as is). Not enough requests (422) or a failure just
+// leave the banner as it was.
 export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: boolean }) {
   const { t, locale } = useTranslation();
   const { useChannelInfo } = useChannel();
@@ -57,12 +58,12 @@ export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: 
   useEffect(() => {
     if (!isOwner || generated !== false || dismissed || autoStarted.current) return;
     autoStarted.current = true;
-    (async () => {
+    const run = (async () => {
       const token = await getAccessToken();
       if (!token) return;
       try {
         // Not aborted on unmount: a click on the banner navigates to the Wrapped
-        // page, which joins this run (202) instead of starting another.
+        // page, which waits for this run (trackAutoWrapped) instead of starting another.
         const res = await fetch(`${API_URL}/api/wrapped/${edition.id}/generate`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -76,6 +77,7 @@ export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: 
         if (res.ok && mounted.current) setGenerated(true);
       } catch { /* the page's button is still there */ }
     })();
+    trackAutoWrapped(channel, edition.id, run);
   }, [isOwner, generated, dismissed, getAccessToken, edition.id, locale, channel]);
 
   if (dismissed || generated === null) return null;
