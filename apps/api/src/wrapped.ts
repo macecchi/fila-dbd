@@ -11,24 +11,14 @@ import { errorMessage, log } from './log';
 // Quality-first single model for the narrative: it runs at most 5x/day per
 // room, so unlike the high-volume extraction path it's worth paying for the
 // strongest flash model rather than degrading to a weaker fallback.
-//
-// Measured on a 2k-request channel (6k prompt tokens): a good answer takes
-// 11–18s (~1.5–3k thought tokens + <800 output). The failures that made the
-// first generations time out were the model looping inside one string
-// ("Pura emoção! Pura emoção! …") until it hit the token cap: ~1 call in 5
-// with `responseSchema`, which ignores `maxLength`. With the same schema as
-// `responseJsonSchema` the caps (NARRATIVE_LIMITS) constrain the decoding:
-// 0 loops in 60 calls, all under 18s. Keep a cap on any string you add.
-// The timeout leaves room for a slow healthy answer; a call that fails anyway
-// (5xx, empty, bad JSON) gets one retry.
+// The schema goes as `responseJsonSchema`: the legacy `responseSchema` ignores
+// `maxLength`, and without the caps the model loops inside a string until the token cap.
 const NARRATIVE_MODEL = 'gemini-3.6-flash';
 const NARRATIVE_ATTEMPTS = 2;
 const RETRIABLE_CODES = [429, 500, 502, 503, 504];
 const RETRY_DELAY_MS = 1000;
 const ATTEMPT_TIMEOUT_MS = 45_000;
-// Thoughts count toward maxOutputTokens: ~3k thoughts + <1k answer, with room.
 const NARRATIVE_MAX_OUTPUT_TOKENS = 8000;
-// The prompt asks for ~40-char titles and ~140-char texts; these are the hard caps.
 const NARRATIVE_LIMITS = { title: 80, text: 280, short: 60 } as const;
 
 // The narrative is the heart of the retrospective — if every model fails, the
@@ -415,7 +405,6 @@ async function narrativeAttempt(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     const msg = (err as any).error?.message || `HTTP ${res.status}`;
-    // A 4xx other than 429 (bad key, bad request) fails the same way again.
     throw Object.assign(new Error(`${model}: ${res.status} ${msg}`), {
       fatal: !RETRIABLE_CODES.includes(res.status),
     });
@@ -424,8 +413,6 @@ async function narrativeAttempt(
   const data = (await res.json()) as any;
   const candidate = data.candidates?.[0];
   const text = candidate?.content?.parts?.[0]?.text;
-  // Every way an answer goes wrong here is a dice roll, so all are worth
-  // another call: empty (RECITATION/SAFETY), cut at the token cap, bad JSON.
   if (!text) throw new Error(`${model}: empty response (${candidate?.finishReason ?? data.promptFeedback?.blockReason ?? 'no candidate'})`);
   if (candidate.finishReason === 'MAX_TOKENS') throw new Error(`${model}: hit the token cap`);
   const parsed = JSON.parse(text) as WrappedNarrative;
@@ -485,7 +472,6 @@ export async function generateWrappedNarrative(
       const narrative = await narrativeAttempt(NARRATIVE_MODEL, prompt, requesterNames, withBuilds, apiKey);
       return { narrative, model: NARRATIVE_MODEL };
     } catch (e: any) {
-      // A timeout already spent the budget a retry would need.
       const hasRetry = attempt < NARRATIVE_ATTEMPTS - 1 && !e?.fatal && e?.name !== 'TimeoutError';
       // The streamer sees "try again" and can; a failed narrative never pages.
       log.warn(roomId, `[wrapped] narrative attempt ${attempt + 1} failed: ${errorMessage(e)}`, {

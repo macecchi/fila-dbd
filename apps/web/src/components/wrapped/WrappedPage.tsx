@@ -15,7 +15,6 @@ import { PRODUCTION_HOST } from '../../services/oauthRelay';
 import '../../styles/wrapped.css';
 
 const base = import.meta.env.BASE_URL;
-// This page's toasts, dismissed when it unmounts (others, like "what's new", stay).
 const WRAPPED_TOASTS = ['wrapped-feedback', 'wrapped-copied'] as const;
 
 function Thumb({ down }: { down?: boolean }) {
@@ -308,8 +307,6 @@ export function WrappedPage({ channel }: { channel: string }) {
     [pageLang]
   );
 
-  // Runs a generation and lands on the page state for whatever happened.
-  // `manual` is a click on the button, whose failure says so on the page.
   const runGeneration = useCallback(async (
     start: () => Promise<WrappedPayload>, signal: AbortSignal, manual: boolean
   ) => {
@@ -324,14 +321,12 @@ export function WrappedPage({ channel }: { channel: string }) {
       if (e instanceof WrappedError && e.code === 'not_enough_data') {
         setState({ phase: 'not-enough-data', total: e.detail?.totalRequests ?? 0, min: e.detail?.minRequests ?? 10 });
       } else {
-        // A daily limit hit by an automatic run is no failure of the owner's.
         const quiet = !manual && e instanceof WrappedError && e.code === 'daily_limit_exceeded';
         setState({ phase: 'generate-cta', failed: !quiet });
       }
     }
   }, []);
 
-  // Aborted on unmount and channel change, so a wait never lands on another page.
   const runAbort = useRef<AbortController | null>(null);
   const nextRunSignal = () => {
     runAbort.current?.abort();
@@ -339,7 +334,6 @@ export function WrappedPage({ channel }: { channel: string }) {
     return runAbort.current.signal;
   };
   useEffect(() => () => runAbort.current?.abort(), []);
-  // Leaving the page takes its own toasts along instead of handing them to the queue's.
   useEffect(() => () => { WRAPPED_TOASTS.forEach((id) => toast.dismiss(id)); }, []);
 
   useEffect(() => {
@@ -353,9 +347,6 @@ export function WrappedPage({ channel }: { channel: string }) {
         if (cancelled) return;
         if (e instanceof WrappedError && e.code === 'not_generated') {
           if (!isOwner) return setState({ phase: 'not-generated' });
-          // The owner never waits on a button: the banner's automatic run is
-          // awaited if it's still going (then its result is read back), or the
-          // page starts that same run itself.
           const signal = nextRunSignal();
           const pending = pendingAutoWrapped(channel, edition);
           runGeneration(
@@ -371,7 +362,6 @@ export function WrappedPage({ channel }: { channel: string }) {
     };
     load();
     return () => { cancelled = true; runAbort.current?.abort(); };
-    // Not on locale/runGeneration: only a channel change reloads.
   }, [channel, edition, isOwner]);
 
   useEffect(() => {

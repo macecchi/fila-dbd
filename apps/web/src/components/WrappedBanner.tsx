@@ -13,12 +13,7 @@ import { trackAutoWrapped } from '../services/wrappedAutoRun';
 // to know whether this edition was generated, via the public endpoint (a
 // single-row PK lookup, cheap enough to ask on every mount). The check is
 // deferred so it never competes with the queue's first paint.
-//
-// When it shows the owner "generate your retrospective", it also starts that
-// generation in the background (`auto`), so the recap is ready by the time they
-// click. The server makes that idempotent (an `auto` request for a channel that
-// already has one returns it as is). Not enough requests (422) or a failure just
-// leave the banner as it was.
+// For the owner it also starts the generation in the background (`auto`).
 export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: boolean }) {
   const { t, locale } = useTranslation();
   const { useChannelInfo } = useChannel();
@@ -62,8 +57,6 @@ export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: 
       const token = await getAccessToken();
       if (!token) return;
       try {
-        // Not aborted on unmount: a click on the banner navigates to the Wrapped
-        // page, which waits for this run (trackAutoWrapped) instead of starting another.
         const res = await fetch(`${API_URL}/api/wrapped/${edition.id}/generate`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -75,7 +68,7 @@ export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: 
           signal: AbortSignal.timeout(120_000),
         });
         if (res.ok && mounted.current) setGenerated(true);
-      } catch { /* the page's button is still there */ }
+      } catch { /* the page offers the button */ }
     })();
     trackAutoWrapped(channel, edition.id, run);
   }, [isOwner, generated, dismissed, getAccessToken, edition.id, locale, channel]);

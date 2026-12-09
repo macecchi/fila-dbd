@@ -38,8 +38,7 @@ const devChannel = (channel: string): string | undefined =>
   import.meta.env.DEV ? channel.toLowerCase() : undefined;
 
 // `language` is baked into the payload — the whole retrospective (narrative
-// and UI labels) renders in it, for every viewer. `auto` is the background run
-// for an owner who has none yet (the server returns a stored payload as is).
+// and UI labels) renders in it, for every viewer.
 export async function generateWrapped(
   edition: string, language: WrappedLanguage, channel: string, { auto = false } = {}
 ): Promise<WrappedPayload> {
@@ -51,7 +50,6 @@ export async function generateWrapped(
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ language, channel: devChannel(channel), ...(auto && { auto: true }) }),
-      // Past the narrative's worst case (two 45s attempts) plus the stats and media.
       signal: AbortSignal.timeout(120_000),
     });
   } catch {

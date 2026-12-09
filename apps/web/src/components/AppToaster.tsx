@@ -15,10 +15,8 @@ function useToastLayer() {
   return layer;
 }
 
-/** The app's one toast outlet. Every page that calls `toast()` must render it: sonner
- *  queues toasts globally, so one raised on a page without a Toaster (the Wrapped page
- *  used to be one) stays hidden and pops up on the next page that has one — the
- *  failed generation's error showed up minutes later, back on the queue. */
+/** Every page that calls `toast()` must render this: sonner queues toasts raised
+ *  without a Toaster and shows them on the next page that has one. */
 export function AppToaster() {
   const layer = useToastLayer();
   return createPortal(

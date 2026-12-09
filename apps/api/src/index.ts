@@ -403,8 +403,6 @@ function devWrappedRoomOverride(env: Bindings, requested: string | undefined): s
   return requested.toLowerCase();
 }
 
-// The stats + narrative + media of one generation, stored in D1. Throws
-// NarrativeError when Gemini gave nothing usable.
 async function buildAndStoreWrapped(
   env: Bindings,
   roomId: string,
@@ -490,11 +488,7 @@ async function buildAndStoreWrapped(
 // POST /api/wrapped/:edition/generate — compute stats, run the LLM narrative,
 // cache in D1, return the payload. Owner-only (room = JWT login; in local
 // dev a `channel` body param may target another room, see devWrappedRoomOverride).
-//
-// `auto: true` is the run the owner's client starts in the background as soon as
-// it shows the "generate your retrospective" banner, so the recap is ready by the
-// time they click: when the room already has one it is returned as is, so a
-// channel is auto-generated once. Without `auto` (the button) it regenerates.
+// `auto: true` returns the stored payload when there is one instead of regenerating.
 api.post("/wrapped/:edition/generate", async (c) => {
   const user = c.get("jwtPayload");
   const editionId = c.req.param("edition");
@@ -528,8 +522,6 @@ api.post("/wrapped/:edition/generate", async (c) => {
     return c.json({ error: "not_enough_data", minRequests: WRAPPED_MIN_REQUESTS, totalRequests: computed.stats.totalRequests }, 422);
   }
 
-  // Kept alive past the response (waitUntil), so a tab closed mid-generation
-  // still gets its retrospective stored.
   const run = (async () => {
     const payload = await buildAndStoreWrapped(c.env, roomId, edition, language, computed, user.display_name, user.profile_image_url, auto);
     await c.env.CACHE.put(rateLimitKey, String(currentCount + 1), { expirationTtl: 86400 });
@@ -537,7 +529,7 @@ api.post("/wrapped/:edition/generate", async (c) => {
   })();
   try {
     c.executionCtx.waitUntil(run.catch(() => {}));
-  } catch { /* no execution context (tests): the await below covers it */ }
+  } catch { /* no execution context in tests */ }
 
   try {
     return c.json({ wrapped: await run });

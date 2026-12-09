@@ -1371,7 +1371,6 @@
   color: rgba(220, 213, 198, 0.75);
 }
 
-/* The button's own failure, said where the streamer is looking (no toast). */
 .wrapped-generate-failed {
   font-style: normal;
   color: #e0575c;
