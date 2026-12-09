@@ -6,14 +6,13 @@ import { CURRENT_WRAPPED_EDITION, wrappedEditionLabel } from '@filadbd/shared';
 import { AppEmblem } from './wrapped/marks';
 import '../styles/wrapped-banner.css';
 import { API_URL } from '../config';
-import { trackAutoWrapped } from '../services/wrappedAutoRun';
 
 // Retrospectiva discovery banner, a strip above the channel header. Deliberately does NOT
 // import the lazy wrapped chunk (services/wrapped stays lazy) — it only needs
 // to know whether this edition was generated, via the public endpoint (a
 // single-row PK lookup, cheap enough to ask on every mount). The check is
 // deferred so it never competes with the queue's first paint.
-// For the owner it also starts the generation in the background (`auto`).
+// For the owner it also starts the generation in the background.
 export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: boolean }) {
   const { t, locale } = useTranslation();
   const { useChannelInfo } = useChannel();
@@ -53,7 +52,7 @@ export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: 
   useEffect(() => {
     if (!isOwner || generated !== false || dismissed || autoStarted.current) return;
     autoStarted.current = true;
-    const run = (async () => {
+    (async () => {
       const token = await getAccessToken();
       if (!token) return;
       try {
@@ -61,7 +60,6 @@ export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: 
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            auto: true,
             language: locale === 'en' ? 'en' : 'pt-BR',
             ...(import.meta.env.DEV && { channel: channel.toLowerCase() }),
           }),
@@ -70,7 +68,6 @@ export function WrappedBanner({ channel, isOwner }: { channel: string; isOwner: 
         if (res.ok && mounted.current) setGenerated(true);
       } catch { /* the page offers the button */ }
     })();
-    trackAutoWrapped(channel, edition.id, run);
   }, [isOwner, generated, dismissed, getAccessToken, edition.id, locale, channel]);
 
   if (dismissed || generated === null) return null;

@@ -171,7 +171,7 @@ describe('Wrapped endpoints', () => {
     it('422s when there is not enough data', async () => {
       mockCompute.mockResolvedValue({ stats: { ...STATS, totalRequests: 3 }, sampleMessages: [], requesterNames: [], buildTexts: [] });
       const { d1, sqlite } = await realDB();
-      const res = await generate(makeEnv(d1 as any), { auto: true });
+      const res = await generate(makeEnv(d1 as any));
       expect(res.status).toBe(422);
       const body = await res.json() as { error: string; totalRequests: number };
       expect(body.error).toBe('not_enough_data');
@@ -182,8 +182,7 @@ describe('Wrapped endpoints', () => {
 
     it('generates, stores in D1, and returns the full payload', async () => {
       const { d1, sqlite } = await realDB();
-      const cache = createMockKV();
-      const res = await generate(makeEnv(d1 as any, cache));
+      const res = await generate(makeEnv(d1 as any));
       expect(res.status).toBe(200);
       const body = await res.json() as { wrapped: WrappedPayload };
       expect(body.wrapped.edition).toBe('2026');
@@ -196,24 +195,13 @@ describe('Wrapped endpoints', () => {
       const payload = JSON.parse(stored.payload as string) as WrappedPayload;
       expect(payload.stats.totalRequests).toBe(120);
       expect(JSON.stringify(payload)).not.toMatch(/amount|private/i);
-      // The run counted toward the daily limit.
-      expect([...cache._store.values()]).toEqual(['1']);
     });
 
-    it('enforces the daily generation limit', async () => {
-      const cache = createMockKV();
-      const today = new Date().toISOString().slice(0, 10);
-      cache._store.set(`ratelimit:wrapped:streamer:${today}`, '5');
-      const { d1 } = await realDB();
-      const res = await generate(makeEnv(d1 as any, cache));
-      expect(res.status).toBe(429);
-    });
-
-    describe('auto', () => {
+    describe('once per edition', () => {
       it('returns the stored payload without generating again', async () => {
         const { d1, sqlite } = await realDB();
         sqlite.run(`INSERT INTO wrapped (room_id, edition, payload) VALUES ('streamer', '2026', '${JSON.stringify(STORED_PAYLOAD)}')`);
-        const res = await generate(makeEnv(d1 as any), { auto: true });
+        const res = await generate(makeEnv(d1 as any));
         expect(res.status).toBe(200);
         expect(((await res.json()) as { wrapped: WrappedPayload }).wrapped.generatedAt).toBe(STORED_PAYLOAD.generatedAt);
         expect(mockCompute).not.toHaveBeenCalled();
@@ -222,20 +210,36 @@ describe('Wrapped endpoints', () => {
 
       it('generates when there is none yet, and not again after that', async () => {
         const { d1 } = await realDB();
-        expect((await generate(makeEnv(d1 as any), { auto: true })).status).toBe(200);
-        expect((await generate(makeEnv(d1 as any), { auto: true })).status).toBe(200);
-        expect(mockNarrative).toHaveBeenCalledTimes(1);
-        // The button regenerates.
         expect((await generate(makeEnv(d1 as any))).status).toBe(200);
-        expect(mockNarrative).toHaveBeenCalledTimes(2);
+        expect((await generate(makeEnv(d1 as any))).status).toBe(200);
+        expect(mockNarrative).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the first one when two runs race', async () => {
+        const { d1, sqlite } = await realDB();
+        const finish: Array<() => void> = [];
+        mockNarrative.mockImplementation(() => new Promise((r) => {
+          const n = finish.length + 1;
+          finish.push(() => r({ narrative: { ...NARRATIVE, personaTitle: `run ${n}` }, model: 'm' }));
+        }));
+        const first = generate(makeEnv(d1 as any));
+        const second = generate(makeEnv(d1 as any));
+        await vi.waitFor(() => expect(finish).toHaveLength(2));
+        finish[0]();
+        const a = (await (await first).json()) as { wrapped: WrappedPayload };
+        finish[1]();
+        const b = (await (await second).json()) as { wrapped: WrappedPayload };
+        expect(a.wrapped.narrative.personaTitle).toBe('run 1');
+        expect(b.wrapped.narrative.personaTitle).toBe('run 1');
+        expect(rows(sqlite, 'SELECT COUNT(*) AS n FROM wrapped')).toEqual([{ n: 1 }]);
       });
 
       it('stores nothing when the narrative fails, so the next visit tries again', async () => {
         const { d1, sqlite } = await realDB();
         mockNarrative.mockRejectedValueOnce(new NarrativeError());
-        expect((await generate(makeEnv(d1 as any), { auto: true })).status).toBe(503);
+        expect((await generate(makeEnv(d1 as any))).status).toBe(503);
         expect(rows(sqlite, 'SELECT * FROM wrapped')).toEqual([]);
-        expect((await generate(makeEnv(d1 as any), { auto: true })).status).toBe(200);
+        expect((await generate(makeEnv(d1 as any))).status).toBe(200);
       });
     });
   });

@@ -8,7 +8,6 @@ import { getCharacterPortrait, getCharacterPortraitLarge, tryLocalMatch } from '
 import { CURRENT_WRAPPED_EDITION, WRAPPED_MIN_BUILDS, getWrappedEdition, type WrappedPayload, type WrappedLanguage, type WrappedFeedback } from '@filadbd/shared';
 import { fetchPublicWrapped, generateWrapped, fetchWrappedFeedback, saveWrappedFeedback, WrappedError } from '../../services/wrapped';
 import { AppToaster } from '../AppToaster';
-import { pendingAutoWrapped } from '../../services/wrappedAutoRun';
 import { track } from '../../services/analytics';
 import { AppEmblem, ReachingLimbs, SplitDial } from './marks';
 import { PRODUCTION_HOST } from '../../services/oauthRelay';
@@ -308,7 +307,7 @@ export function WrappedPage({ channel }: { channel: string }) {
   );
 
   const runGeneration = useCallback(async (
-    start: () => Promise<WrappedPayload>, signal: AbortSignal, manual: boolean
+    start: () => Promise<WrappedPayload>, signal: AbortSignal
   ) => {
     setState({ phase: 'generating' });
     try {
@@ -321,8 +320,7 @@ export function WrappedPage({ channel }: { channel: string }) {
       if (e instanceof WrappedError && e.code === 'not_enough_data') {
         setState({ phase: 'not-enough-data', total: e.detail?.totalRequests ?? 0, min: e.detail?.minRequests ?? 10 });
       } else {
-        const quiet = !manual && e instanceof WrappedError && e.code === 'daily_limit_exceeded';
-        setState({ phase: 'generate-cta', failed: !quiet });
+        setState({ phase: 'generate-cta', failed: true });
       }
     }
   }, []);
@@ -348,13 +346,7 @@ export function WrappedPage({ channel }: { channel: string }) {
         if (e instanceof WrappedError && e.code === 'not_generated') {
           if (!isOwner) return setState({ phase: 'not-generated' });
           const signal = nextRunSignal();
-          const pending = pendingAutoWrapped(channel, edition);
-          runGeneration(
-            pending
-              ? () => pending.then(() => fetchPublicWrapped(channel, edition))
-              : () => generateWrapped(edition, locale, channel, { auto: true }),
-            signal, false
-          );
+          runGeneration(() => generateWrapped(edition, locale, channel), signal);
         } else {
           setState({ phase: 'error' });
         }
@@ -372,7 +364,7 @@ export function WrappedPage({ channel }: { channel: string }) {
 
   const handleGenerate = useCallback(() => {
     const signal = nextRunSignal();
-    runGeneration(() => generateWrapped(edition, genLang, channel), signal, true);
+    runGeneration(() => generateWrapped(edition, genLang, channel), signal);
   }, [edition, genLang, channel, runGeneration]);
 
   const shareUrl = `${window.location.origin}${base.replace(/\/$/, '')}/${channel.toLowerCase()}/wrapped`;

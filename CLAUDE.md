@@ -281,8 +281,7 @@ The parts that are code constraints on the Wrapped pages:
   skip bids typed in the build field (`isMoneyText`). The video export has no builds slide.
 - The finale's thumbs up/down (`FeedbackVote`) is the streamer's only, one vote per
   retrospective, stored on the `wrapped` row (`feedback`, `feedback_at`) through the owner-only
-  `GET`/`PUT /api/wrapped/:edition/feedback` — never in the public payload. Regenerating clears
-  it. It reports `fila_wrapped_feedback` (`channel`, `vote`).
+  `GET`/`PUT /api/wrapped/:edition/feedback` — never in the public payload. It reports `fila_wrapped_feedback` (`channel`, `vote`).
 
 ## Preview deployments sign in through production
 
@@ -394,8 +393,7 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
 - `wrapped` table — one generated Retrospectiva payload per room per edition (JSON in
   `payload`). Stats are SQL aggregations over `requests` (`computeWrappedStats` in
   `src/wrapped.ts`; they read the room's whole history through `idx_requests_room`, so a
-  generation costs about a dozen passes over the room's rows, capped at 5 a day per room in
-  KV); the narrative (persona, captions, highlights, funniest usernames, build themes) is one
+  generation costs about a dozen passes over the room's rows, once per room per edition); the narrative (persona, captions, highlights, funniest usernames, build themes) is one
   Gemini call, which also reads the build texts from `requests.extras`. A
   failed narrative stores nothing and is a `warn`: the streamer sees "try again". The whole
   retrospective is single-language: the owner picks pt-BR or en when generating, and the page
@@ -415,13 +413,13 @@ the low bits of the hash away. Ordering comes from `position`, never from the ID
   the legacy `responseSchema`, which ignores `maxLength`: with it, every string's `maxLength`
   (`NARRATIVE_LIMITS`) and every array's `maxItems` constrain the decoding, and 60 calls in a
   row came back clean in under 18s. Keep those caps on any field you add.
-  The owner never has to wait on the button: `WrappedBanner` sends `auto: true` as soon as it
-  shows "generate" (in the site's language), so the recap is ready when they click. An `auto`
-  request for a room that already has one returns it as is, so a channel is auto-generated
-  once; a failed one stores nothing and the next visit tries again (the 5/day limit bounds
-  that). A click while the banner's run is going waits for it (`services/wrappedAutoRun.ts`,
-  eager), and the page starts that same `auto` run itself when the owner opens it with none.
-  The run is under `waitUntil`, so a tab closed mid-generation still stores it.
+  A room generates once per edition: when it already has one, the endpoint returns it, and
+  if two runs race the first one stored stays (`ON CONFLICT DO NOTHING`). There is no
+  regenerate and no daily limit. `WrappedBanner` starts the generation as soon as it shows the
+  owner "generate" (in the site's language), and the Wrapped page does the same when the owner
+  opens it with none, so the recap is usually ready when they click. A failed run stores
+  nothing; the page's button tries again. The run is under `waitUntil`, so a tab closed
+  mid-generation still stores it.
 - `requests.identifying_at` / `identify_attempts` — the Worker's claim and retry count while it
   identifies a request; see "The Worker identifies requests".
 - ⚠️ Timestamps are written as ISO-8601 with `Z`. Use `strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
