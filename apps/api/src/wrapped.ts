@@ -10,13 +10,25 @@ import { errorMessage, log } from './log';
 
 // Quality-first single model for the narrative: it runs at most 5x/day per
 // room, so unlike the high-volume extraction path it's worth paying for the
-// strongest flash model rather than degrading to a weaker fallback. It gets
-// one retry on transient errors (429/5xx) or a timeout.
+// strongest flash model rather than degrading to a weaker fallback.
+//
+// Measured on a 2k-request channel (6k prompt tokens): a healthy answer takes
+// 11–18s (~2.5k thought + <800 output tokens), but about one call in five goes
+// wrong in a way that only shows at the end — a runaway string that runs into
+// the token cap (~35s, unparseable JSON) or a RECITATION block (~40s, empty).
+// A plain timeout + retry turned that into ~50s of spinning and a failure, so
+// calls are hedged instead: a second one starts if the first hasn't answered
+// by NARRATIVE_HEDGE_MS, a failed one is replaced at once, and the first good
+// answer wins (the others are aborted). At most NARRATIVE_MAX_CALLS calls,
+// all inside NARRATIVE_BUDGET_MS.
 const NARRATIVE_MODEL = 'gemini-3.6-flash';
-const NARRATIVE_ATTEMPTS = 2;
+const NARRATIVE_MAX_CALLS = 3;
+const NARRATIVE_HEDGE_MS = 20_000;
+const NARRATIVE_BUDGET_MS = 75_000;
+// Healthy answers use < 4k tokens (thoughts included); a runaway one is cut
+// here instead of at 8k, so it fails ~15s sooner.
+const NARRATIVE_MAX_OUTPUT_TOKENS = 5000;
 const RETRIABLE_CODES = [429, 500, 502, 503, 504];
-const RETRY_DELAY_MS = 2000;
-const ATTEMPT_TIMEOUT_MS = 25_000;
 
 // The narrative is the heart of the retrospective — if every model fails, the
 // generation fails (nothing is stored) rather than caching a generic recap.
@@ -321,26 +333,27 @@ Retorne APENAS JSON:
 }
 
 // One narrative attempt against one model. Returns the parsed narrative, or
-// throws — { retriable: true } errors mean "same model may still work".
+// throws — { fatal: true } errors mean another call would fail the same way.
 async function narrativeAttempt(
   model: string,
   prompt: string,
   requesterNames: string[],
   withBuilds: boolean,
-  apiKey: string
+  apiKey: string,
+  signal: AbortSignal
 ): Promise<WrappedNarrative> {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+      signal,
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          // Generous: 3.6-flash is a thinking model and its thought tokens
-          // count toward this limit — too tight a cap truncates the JSON.
-          maxOutputTokens: 8000,
+          // 3.6-flash is a thinking model and its thought tokens count toward
+          // this limit — see NARRATIVE_MAX_OUTPUT_TOKENS.
+          maxOutputTokens: NARRATIVE_MAX_OUTPUT_TOKENS,
           temperature: 1.0,
           responseMimeType: 'application/json',
           responseSchema: {
@@ -402,16 +415,20 @@ async function narrativeAttempt(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     const msg = (err as any).error?.message || `HTTP ${res.status}`;
+    // A 4xx other than 429 (bad key, bad request) fails the same way again.
     throw Object.assign(new Error(`${model}: ${res.status} ${msg}`), {
-      retriable: RETRIABLE_CODES.includes(res.status),
+      fatal: !RETRIABLE_CODES.includes(res.status),
     });
   }
 
   const data = (await res.json()) as any;
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw Object.assign(new Error(`${model}: empty response`), { retriable: true });
-
-  const parsed = JSON.parse(text) as WrappedNarrative; // throws → not retriable on this attempt
+  const candidate = data.candidates?.[0];
+  const text = candidate?.content?.parts?.[0]?.text;
+  // Every way an answer goes wrong here is a dice roll, so all are worth
+  // another call: empty (RECITATION/SAFETY), cut at the token cap, bad JSON.
+  if (!text) throw new Error(`${model}: empty response (${candidate?.finishReason ?? data.promptFeedback?.blockReason ?? 'no candidate'})`);
+  if (candidate.finishReason === 'MAX_TOKENS') throw new Error(`${model}: hit the token cap`);
+  const parsed = JSON.parse(text) as WrappedNarrative;
   // Cap highlights defensively — the UI renders each as its own slide.
   parsed.highlights = (parsed.highlights ?? []).slice(0, 3);
   // Only keep funniest-name picks that actually exist in the community (no
@@ -462,18 +479,65 @@ export async function generateWrappedNarrative(
   const prompt = buildNarrativePrompt(language, channelName, stats, sampleMessages, requesterNames, buildTexts);
   const withBuilds = hasBuildsSlide(stats) && buildTexts.length > 0;
 
-  for (let attempt = 0; attempt < NARRATIVE_ATTEMPTS; attempt++) {
-    try {
-      const narrative = await narrativeAttempt(NARRATIVE_MODEL, prompt, requesterNames, withBuilds, apiKey);
-      return { narrative, model: NARRATIVE_MODEL };
-    } catch (e: any) {
-      const hasRetry = attempt < NARRATIVE_ATTEMPTS - 1 && (e?.retriable || e?.name === 'TimeoutError');
-      // The streamer sees "try again" and can; a failed narrative never pages.
-      log.warn(roomId, `[wrapped] narrative attempt ${attempt + 1} failed: ${errorMessage(e)}`, { model: NARRATIVE_MODEL });
-      if (!hasRetry) break;
-      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
-    }
-  }
+  return hedgedNarrative(roomId, (signal) => narrativeAttempt(NARRATIVE_MODEL, prompt, requesterNames, withBuilds, apiKey, signal));
+}
 
-  throw new NarrativeError();
+/** Runs `call` hedged (see NARRATIVE_HEDGE_MS): resolves with the first success,
+ *  aborts the calls still running, and throws NarrativeError once every call
+ *  failed or the budget ran out. Exported for tests, with the timings. */
+export function hedgedNarrative(
+  roomId: string,
+  call: (signal: AbortSignal) => Promise<WrappedNarrative>,
+  { maxCalls = NARRATIVE_MAX_CALLS, hedgeMs = NARRATIVE_HEDGE_MS, budgetMs = NARRATIVE_BUDGET_MS } = {}
+): Promise<{ narrative: WrappedNarrative; model: string }> {
+  return new Promise((resolve, reject) => {
+    const controllers: AbortController[] = [];
+    let running = 0;
+    let settled = false;
+    let hedge: ReturnType<typeof setTimeout> | undefined;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (hedge !== undefined) clearTimeout(hedge);
+      if (deadline !== undefined) clearTimeout(deadline);
+      controllers.forEach((c) => c.abort());
+      fn();
+    };
+    const fail = () => finish(() => reject(new NarrativeError()));
+    const launch = () => {
+      if (settled) return;
+      if (controllers.length >= maxCalls) {
+        if (running === 0) fail();
+        return;
+      }
+      const n = controllers.length + 1;
+      const controller = new AbortController();
+      controllers.push(controller);
+      running++;
+      const started = Date.now();
+      call(controller.signal).then(
+        (narrative) => finish(() => resolve({ narrative, model: NARRATIVE_MODEL })),
+        (e: any) => {
+          running--;
+          if (settled) return;
+          // The streamer sees "try again" and can; a failed narrative never pages.
+          log.warn(roomId, `[wrapped] narrative call ${n} failed: ${errorMessage(e)}`, { model: NARRATIVE_MODEL, durationMs: Date.now() - started });
+          if (e?.fatal) {
+            if (running === 0) fail();
+            return;
+          }
+          launch();
+        }
+      );
+      // The next hedge is counted from the newest call.
+      if (hedge !== undefined) clearTimeout(hedge);
+      if (controllers.length < maxCalls) hedge = setTimeout(launch, hedgeMs);
+    };
+    deadline = setTimeout(() => {
+      log.warn(roomId, `[wrapped] narrative gave up after ${budgetMs}ms`, { model: NARRATIVE_MODEL, calls: controllers.length });
+      fail();
+    }, budgetMs);
+    launch();
+  });
 }

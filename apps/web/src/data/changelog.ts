@@ -20,6 +20,11 @@ export interface ChangelogEntry {
  */
 export const changelog: ChangelogEntry[] = [
   {
+    id: 'release-2026-12-09',
+    date: '2026-12-09',
+    items: ['whatsNew.wrappedAuto'],
+  },
+  {
     id: 'release-2026-12-03',
     date: '2026-12-03',
     items: ['whatsNew.featuredOnHome'],

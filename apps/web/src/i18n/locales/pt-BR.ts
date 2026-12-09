@@ -299,6 +299,7 @@ const ptBR = {
 
   // What's new
   'whatsNew.title': '✨ Novidades',
+  'whatsNew.wrappedAuto': 'Sua Retrospectiva agora é preparada sozinha assim que o aviso aparece no topo da fila, então ela já está pronta quando você clica.',
   'whatsNew.featuredOnHome': 'Nova opção em Configurações → Comportamento: escolha se seu canal aparece em destaque na página inicial do Fila DBD.',
   'whatsNew.wrapped': 'Retrospectiva: um recap da sua fila com os personagens mais pedidos, quem mais pediu e destaques da sua comunidade. Abra pelo menu.',
 
