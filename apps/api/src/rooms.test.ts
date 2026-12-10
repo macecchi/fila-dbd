@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { sign } from 'hono/jwt';
-import { PROTOCOL_VERSION, editRoute, type PartyMessage, type SerializedRequest } from '@filadbd/shared';
+import { MAX_PENDING_SKIPPED, PROTOCOL_VERSION, editRoute, type PartyMessage, type SerializedRequest } from '@filadbd/shared';
 import app from './index';
 import { D1_RETRY_DELAYS_MS, PRESENCE_TTL_MS } from './rooms';
 import { extractCharacters } from './gemini';
@@ -299,6 +299,17 @@ describe('owner edits (REST on /rooms/:id)', () => {
     const extra = req();
     const { body } = await op({ type: 'add-request', request: extra });
     expect(body.messages[0]).toMatchObject({ type: 'server-error', code: 'pending_cap', id: extra.id });
+  });
+
+  it("messages that weren't requests don't count toward the cap", async () => {
+    for (let i = 0; i < 95; i++) await op({ type: 'add-request', request: req({ type: 'none', character: '' }) });
+    const real = req();
+    const { body } = await op({ type: 'add-request', request: real });
+    expect(body.messages[0]).toMatchObject({ type: 'add-request' });
+    const pending = (await state()).body.requests as SerializedRequest[];
+    // The add kept only the newest MAX_PENDING_SKIPPED skipped messages.
+    expect(pending.filter((r) => r.type === 'none')).toHaveLength(MAX_PENDING_SKIPPED);
+    expect(pending.some((r) => r.id === real.id)).toBe(true);
   });
 
   it('set-all replaces the pending queue', async () => {

@@ -313,8 +313,11 @@ There is no lock and no "session that owns the room". The server keeps one switc
   the streamer opens it: a fresh room starts open. While closed, the server writes no heartbeat
   and refuses non-manual adds with `queue_closed` plus an `update-channel`, so a window that
   missed the close (asleep, offline, replaying a VOD) rolls the add back and drops its lock.
-  Closing also deletes the pending `type: 'none'` rows (hidden by `hideNonRequests`), so they
-  never pile up toward the pending cap.
+  Closing also deletes the pending `type: 'none'` rows (hidden by `hideNonRequests`). Those rows
+  never count toward the pending cap (`countsTowardPendingCap`, and the insert's count), and each
+  add keeps only the newest `MAX_PENDING_SKIPPED` of them (`pruneSkipped`): a streamer who never
+  closed the queue had 91 hidden rows fill the cap of 99, so every `!fila` was refused while the
+  visible queue held 8.
 - **Every chat join re-reports chat**: the effect that joins on `hasLock` sends
   `irc-status: true` when chat is already joined (a reopen), since no IRC transition fires then.
   After that, each poll from a window reading chat carries `irc=1`, which is what keeps the

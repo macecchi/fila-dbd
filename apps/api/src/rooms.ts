@@ -21,6 +21,7 @@
 import { Hono, type Context } from "hono";
 import {
   MAX_PENDING_REQUESTS,
+  MAX_PENDING_SKIPPED,
   PROTOCOL_VERSION,
   RECENT_DONE_KEPT,
   compareRequests,
@@ -187,6 +188,18 @@ function writeOrder(db: D1Database, roomId: string, ids: number[], extra?: strin
   ).bind(json, roomId);
 }
 
+// Messages that weren't requests (type 'none') don't count toward the pending cap, so keep
+// only the newest MAX_PENDING_SKIPPED of them while the queue stays open (closing drops them
+// all). Runs with every add; a no-op below the bound.
+function pruneSkipped(db: D1Database, roomId: string) {
+  return db.prepare(
+    `UPDATE requests SET deleted_at = ${NOW_ISO}
+     WHERE room_id = ?1 AND done = 0 AND deleted_at IS NULL AND type = 'none' AND id NOT IN (
+       SELECT id FROM requests WHERE room_id = ?1 AND done = 0 AND deleted_at IS NULL AND type = 'none'
+       ORDER BY timestamp DESC LIMIT ?2)`
+  ).bind(roomId, MAX_PENDING_SKIPPED);
+}
+
 function upsertRequest(db: D1Database, roomId: string, r: SerializedRequest, position: number) {
   return db.prepare(
     `INSERT INTO requests (id, room_id, position, timestamp, donor, amount, amount_val, message, character, type, done, done_at, source, sub_tier, needs_identification, matched_term, origin_msg_id, extras)
@@ -218,7 +231,7 @@ function insertRequest(db: D1Database, roomId: string, r: SerializedRequest, par
   return db.prepare(
     `INSERT INTO requests (id, room_id, position, timestamp, donor, amount, amount_val, message, character, type, done, done_at, source, sub_tier, needs_identification, matched_term, origin_msg_id, extras)
      SELECT ?1, ?2, (SELECT COALESCE(MAX(position), -1) + 1 FROM requests WHERE room_id = ?2 AND done = 0 AND deleted_at IS NULL), ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, NULL, ?10, ?11, ?12, ?13, ?14, ?15
-     WHERE (SELECT COUNT(*) FROM requests WHERE room_id = ?2 AND done = 0 AND deleted_at IS NULL) < ?16${guard}
+     WHERE (SELECT COUNT(*) FROM requests WHERE room_id = ?2 AND done = 0 AND deleted_at IS NULL AND type != 'none') < ?16${guard}
      ON CONFLICT (room_id, id) DO NOTHING
      RETURNING id`
   ).bind(
@@ -474,6 +487,7 @@ export async function applyOp(
         insertRequest(db, roomId, { ...req, done: false }),
         db.prepare("UPDATE rooms SET version = version + 1 WHERE id = ? AND changes() > 0 RETURNING version").bind(roomId),
         writeOrder(db, roomId, next.map((r) => r.id), "changes() > 0"),
+        pruneSkipped(db, roomId),
       ]);
       if (!results[1].results?.length) {
         const exists = await db.prepare("SELECT 1 FROM requests WHERE room_id = ? AND id = ?").bind(roomId, req.id).first();
@@ -588,8 +602,8 @@ export async function applyOp(
         db.prepare("UPDATE rooms SET closed_by_owner = ?, owner_seen_at = ?, irc_live_at = CASE WHEN ? THEN NULL ELSE irc_live_at END WHERE id = ?")
           .bind(closing ? 1 : 0, now, closing ? 1 : 0, roomId),
         // Closing drops the messages that weren't requests (type 'none', hidden by
-        // hideNonRequests), as the old rooms did: otherwise they'd pile up toward the
-        // pending cap across streams while the visible queue looks short.
+        // hideNonRequests), as the old rooms did. They don't count toward the pending cap,
+        // and an add keeps only the newest MAX_PENDING_SKIPPED (`pruneSkipped`) meanwhile.
         ...(closing ? [
           db.prepare(`UPDATE requests SET deleted_at = ${NOW_ISO} WHERE room_id = ? AND done = 0 AND deleted_at IS NULL AND type = 'none'`).bind(roomId),
           bumpVersion(db, roomId),
