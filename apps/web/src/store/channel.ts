@@ -1,6 +1,6 @@
 // apps/web/src/store/channel.ts
 import { create } from 'zustand';
-import { MAX_PENDING_REQUESTS, DEFAULT_EXTRAS_CONFIG, normalizeSourcesSettings } from '@filadbd/shared';
+import { MAX_PENDING_REQUESTS, countsTowardPendingCap, DEFAULT_EXTRAS_CONFIG, normalizeSourcesSettings } from '@filadbd/shared';
 import type { RoomExtras } from '@filadbd/shared';
 import type { ConnectionState, Request, SourcesEnabled, PartyMessage, ChannelStatus } from '../types';
 import { deserializeRequest, deserializeRequests } from '../types';
@@ -68,7 +68,7 @@ export function createRequestsStore(
           // the server will reject (it rejects without echoing, which would otherwise
           // leave a phantom row locally). The pending_cap server-error rolls back the
           // rarer race where two clients fill the last slot at once.
-          if (get().requests.filter((r) => !r.done).length >= MAX_PENDING_REQUESTS) {
+          if (get().requests.filter(countsTowardPendingCap).length >= MAX_PENDING_REQUESTS) {
             toast.error(t('toast.queueFull', { max: String(MAX_PENDING_REQUESTS) }), {
               description: t('toast.queueFullDesc'),
             });

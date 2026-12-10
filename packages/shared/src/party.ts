@@ -4,7 +4,13 @@ import type { Request, SourcesEnabled, RequestExtra, RoomExtras } from './types'
 // 2: rooms over HTTP polling (GET /rooms/:id/state, REST edits — `editRoute`), no lock;
 //    requests are identified by the Worker, never by a window.
 export const PROTOCOL_VERSION = 2;
+// The cap counts the requests the streamer has to play. Messages that weren't requests
+// (type 'none', hidden by `hideNonRequests`) don't count: a streamer who never closes the
+// queue piled them up until every !fila was refused while the visible queue held 8.
 export const MAX_PENDING_REQUESTS = 99;
+// Pending 'none' rows kept per room, newest first; an add drops the older ones.
+export const MAX_PENDING_SKIPPED = 50;
+export const countsTowardPendingCap = (r: { done?: boolean; type?: string }) => !r.done && r.type !== 'none';
 // How many done requests the room state carries, newest first, for the header's
 // "recently played" strip (so it is the same in every window and survives a reload).
 export const RECENT_DONE_KEPT = 5;

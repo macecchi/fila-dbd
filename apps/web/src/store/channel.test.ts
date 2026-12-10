@@ -423,6 +423,21 @@ describe('channel stores', () => {
       expect(party.broadcastAdd).not.toHaveBeenCalled();
     });
 
+    it("messages that weren't requests do not count toward the pending cap", () => {
+      const stores = connectedStore();
+      stores.useRequests.getState().handlePartyMessage({
+        type: 'sync-full',
+        requests: Array.from({ length: MAX_PENDING_REQUESTS }, (_, i) => serialized({ id: i + 1, type: 'none', character: '' })),
+        sources: {} as any,
+        channel: {} as any,
+      });
+
+      stores.useRequests.getState().add(createTestRequest({ id: 9999 }));
+
+      expect(stores.useRequests.getState().requests.some(r => r.id === 9999)).toBe(true);
+      expect(party.broadcastAdd).toHaveBeenCalledTimes(1);
+    });
+
     it('done requests do not count toward the pending cap', () => {
       const stores = connectedStore();
       stores.useRequests.getState().handlePartyMessage({
